@@ -81,6 +81,8 @@ async function requestFreshCode(rec) {
   rec.codeAt = Date.now();
   log(rec, 'pair code issued :: ' + rec.code);
   emitTo(rec, 'pairing-code', { code: rec.code, expiresIn: CODE_TTL_MS / 1000, number: rec.number });
+  for (const cb of rec.codeListeners || []) { try { cb(rec.code); } catch {} }
+  if (rec.codeWaiter) { rec.codeWaiter(rec.code); rec.codeWaiter = null; }
   clearTimeout(rec.refreshTimer);
   rec.refreshTimer = setTimeout(async () => {
     if (rec.connected || rec.registered) return;
@@ -109,7 +111,7 @@ async function startSession(number) {
   const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
   const rec = {
     number, watchers: new Set(), code: null, codeAt: 0, connected: false,
-    registered: !!state.creds.registered, startedAt: Date.now(), retries: 0, dead: false,
+    registered: !!state.creds.registered, startedAt: Date.now(), retries: 0, dead: false, codeListeners: new Set(), codeWaiter: null,
   };
   sessions.set(number, rec);
 
@@ -161,12 +163,12 @@ async function startSession(number) {
       }
       // 515 restart / 440 conflict / transient: reconnect SAME auth, keep code flow alive
       rec.dead = true;
-      const watchers = rec.watchers;
+      const watchers = rec.watchers; const codeListeners = rec.codeListeners;
       sessions.delete(number);
       if (rec.retries < 20 && Date.now() - rec.startedAt < PAIR_WINDOW_MS + 3600000) {
         setTimeout(async () => {
           const next = await startSession(number).catch(() => null);
-          if (next) { next.watchers = watchers; next.retries = rec.retries + 1; next.startedAt = rec.startedAt; }
+          if (next) { next.watchers = watchers; next.codeListeners = codeListeners; next.retries = rec.retries + 1; next.startedAt = rec.startedAt; }
         }, code === 440 ? 8000 : 3000);
       }
     }
@@ -234,5 +236,26 @@ io.on('connection', (socket) => {
     if (rec) rec.watchers.delete(socket.id);
   });
 });
+
+/* Telegram pair bot: same socket/code engine as the pair website.
+   Starts only when TELEGRAM_BOT_TOKEN is set in Railway Variables. */
+async function requestPairForTelegram(number, onFreshCode) {
+  const rec = await startSession(number);
+  if (rec.connected) return { alreadyLinked: true };
+  if (onFreshCode) rec.codeListeners.add(onFreshCode);
+  if (rec.code && Date.now() - rec.codeAt < CODE_TTL_MS) return { code: rec.code };
+  const code = await new Promise((resolve, reject) => {
+    rec.codeWaiter = resolve;
+    setTimeout(() => reject(new Error('WhatsApp se code late aya, dobara try karo')), 45000);
+  });
+  return { code };
+}
+if (process.env.TELEGRAM_BOT_TOKEN) {
+  const { createTelegramBot } = require('./telegram');
+  createTelegramBot({ token: process.env.TELEGRAM_BOT_TOKEN, requestPair: requestPairForTelegram })
+    .poll().catch(e => console.log('telegram bot stopped', e.message));
+} else {
+  console.log('Telegram pair bot OFF — TELEGRAM_BOT_TOKEN not set');
+}
 
 server.listen(PORT, () => { console.log('SIGMA MD pair terminal on :' + PORT); restore(); });
