@@ -22,6 +22,7 @@ const { Server } = require('socket.io');
 const {
   default: makeWASocket,
   useMultiFileAuthState,
+  makeCacheableSignalKeyStore,
   DisconnectReason,
   fetchLatestBaileysVersion,
   Browsers,
@@ -52,6 +53,60 @@ app.get('/api/commands', (req, res) => {
 app.get('/api/servers', (req, res) => res.json({
   servers: [{ name: 'SIGMA-CORE-01', region: process.env.RAILWAY_REGION || 'EU West', status: 'live', linked: [...sessions.values()].filter(s => s.connected).length, pairing: [...sessions.values()].filter(s => !s.connected && s.code).length }]
 }));
+
+/* ---- "Waiting for this message" fix ----------------------------------
+   Phone par bot ke messages "Waiting for this message. This may take a
+   while" par atke rehte thay. Wajah: getMessage sirf INCOMING messages
+   cache karta tha — bot ke apne bheje hue messages cache mein thay hi
+   nahi. Jab phone kisi message ko decrypt nahi kar pata, wo retry
+   receipt bhejta hai aur Baileys getMessage(key) se original message
+   maang kar dobara encrypt karke bhejta hai. Wahan undefined milta tha,
+   to retry kabhi complete nahi hoti thi aur message hamesha waiting
+   mein rehta tha.
+   Fix:
+   1. Har OUTGOING message (sendMessage wrapper) + har incoming message
+      (notify AND append) cache hota hai, remoteJid+id dono se.
+   2. Cache reconnect par zinda rehta hai (per-number store, socket ke
+      saath nahi marta) — 515 restart ke baad bhi retry answer ho sakti hai.
+   3. Signal keys makeCacheableSignalKeyStore se — bina cache ke har
+      key read/write disk par race karta tha, session desync hota tha.
+   4. msgRetryCounterCache + userDevicesCache + placeholderResendCache
+      diye gaye (Baileys in ke baghair retry counting reset kar deta hai),
+      maxMsgRetryCount 2 -> 5.                                        */
+class TTLCache {
+  constructor(ttlMs = 3600000, max = 2000) { this.ttlMs = ttlMs; this.max = max; this.map = new Map(); }
+  get(key) {
+    const e = this.map.get(key);
+    if (!e) return undefined;
+    if (Date.now() - e.at > this.ttlMs) { this.map.delete(key); return undefined; }
+    return e.value;
+  }
+  set(key, value) {
+    this.map.set(key, { value, at: Date.now() });
+    if (this.map.size > this.max) this.map.delete(this.map.keys().next().value);
+  }
+  del(key) { this.map.delete(key); }
+  flushAll() { this.map.clear(); }
+}
+/** number -> { messages: TTLCache, retry: TTLCache, devices: TTLCache, placeholder: TTLCache } */
+const stores = new Map();
+function storeFor(number) {
+  if (!stores.has(number)) {
+    stores.set(number, {
+      messages: new TTLCache(6 * 3600000, 3000),
+      retry: new TTLCache(3600000, 2000),
+      devices: new TTLCache(3600000, 2000),
+      placeholder: new TTLCache(3600000, 2000),
+      media: new TTLCache(3600000, 500),
+    });
+  }
+  return stores.get(number);
+}
+function cacheMessage(store, key, message) {
+  if (!key?.id || !message) return;
+  store.messages.set(key.id, message);
+  if (key.remoteJid) store.messages.set(key.remoteJid + '|' + key.id, message);
+}
 
 /** number -> session record */
 const sessions = new Map();
@@ -102,7 +157,7 @@ function stopSession(rec, wipe) {
   clearTimeout(rec.refreshTimer);
   try { rec.sock?.end(undefined); } catch {}
   try { rec.sock?.ws?.close(); } catch {}
-  if (wipe) fs.rmSync(path.join(SESSION_ROOT, rec.number), { recursive: true, force: true });
+  if (wipe) { fs.rmSync(path.join(SESSION_ROOT, rec.number), { recursive: true, force: true }); stores.delete(rec.number); }
   sessions.delete(rec.number);
 }
 
@@ -118,10 +173,16 @@ async function startSession(number) {
   };
   sessions.set(number, rec);
 
+  const store = storeFor(number);
+  const logger = pino({ level: 'silent' });
   const sock = makeWASocket({
     version,
-    auth: state,
-    logger: pino({ level: 'silent' }),
+    /* Cacheable signal key store: bina is ke har session/prekey read-write
+       seedha disk par jata tha aur parallel sends par race karke signal
+       session desync kar deta tha — phir phone messages decrypt nahi kar
+       pata tha ("Waiting for this message"). */
+    auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
+    logger,
     printQRInTerminal: false,
     browser: Browsers.ubuntu('Chrome'),
     connectTimeoutMs: 60000,
@@ -135,11 +196,33 @@ async function startSession(number) {
     shouldSyncHistoryMessage: () => false,
     fireInitQueries: false,
     generateHighQualityLinkPreview: false,
-    getMessage: async (key) => rec.msgCache?.get(key.id),
-    maxMsgRetryCount: 2,
+    /* Retry par Baileys yahan se original message leta hai. Outgoing +
+       incoming dono cache mein hain (neeche), aur cache reconnect par
+       bhi zinda rehta hai. */
+    getMessage: async (key) =>
+      store.messages.get((key.remoteJid || '') + '|' + key.id) || store.messages.get(key.id),
+    msgRetryCounterCache: store.retry,
+    userDevicesCache: store.devices,
+    placeholderResendCache: store.placeholder,
+    mediaCache: store.media,
+    maxMsgRetryCount: 5,
+    retryRequestDelayMs: 500,
   });
   rec.sock = sock;
-  sock.ev.on('creds.update', saveCreds);
+  rec.msgCache = store.messages;
+  /* Har outgoing message cache karo taake phone ki retry receipt par
+     Baileys usay dobara encrypt karke bhej sake. Pehle sirf incoming
+     cache hotay thay, is liye bot ke messages waiting mein atke rehte. */
+  const rawSendMessage = sock.sendMessage.bind(sock);
+  sock.sendMessage = async (...args) => {
+    const sent = await rawSendMessage(...args);
+    if (sent?.key && sent?.message) cacheMessage(store, sent.key, sent.message);
+    return sent;
+  };
+  /* creds saves ko queue karo — parallel creds.update par file race
+     se creds.json corrupt/desync ho sakta tha. */
+  let credsQueue = Promise.resolve();
+  sock.ev.on('creds.update', () => { credsQueue = credsQueue.then(saveCreds).catch(() => {}); });
 
   let codeRequested = false;
   sock.ev.on('connection.update', async (u) => {
@@ -213,8 +296,12 @@ async function startSession(number) {
   });
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    /* Cache HAR type ka message (notify + append) — append mein apne
+       bheje hue/self-chat messages aate hain, un ki retry bhi answer
+       honi chahiye. Commands sirf notify par chalte hain, pehle ki tarah. */
+    for (const m of messages) cacheMessage(store, m.key, m.message);
     if (type !== 'notify') return;
-    for (const m of messages) { rec.msgCache = rec.msgCache || new Map(); if (m.key?.id && m.message) { rec.msgCache.set(m.key.id, m.message); if (rec.msgCache.size>500) rec.msgCache.delete(rec.msgCache.keys().next().value); }
+    for (const m of messages) {
       try { await bot.handle(sock, rec, m); }
       catch (e) { console.log('command error', e.message); }
     }
