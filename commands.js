@@ -343,6 +343,21 @@ async function resolveChannel(sock, code) {
   if (!meta?.id) throw new Error('channel not found');
   return meta;
 }
+/* "View Channel" button under welcome/menu: WhatsApp renders it from
+   forwardedNewsletterMessageInfo. Resolve the OFFICIAL channel JID once
+   per socket and cache it; on any failure return {} so the message
+   still sends with the plain channel link in the text. */
+const channelCtxCache = new WeakMap();
+async function channelButtonContext(sock) {
+  if (channelCtxCache.has(sock)) return channelCtxCache.get(sock);
+  let ctx = {};
+  try {
+    const meta = await resolveChannel(sock, DEFAULT_CHANNELS[0]);
+    ctx = { contextInfo: { forwardingScore: 1, isForwarded: true, forwardedNewsletterMessageInfo: { newsletterJid: meta.id, newsletterName: meta.name || 'SIGMA (LWS)', serverMessageId: -1 } } };
+  } catch { /* plain link in text still works */ }
+  channelCtxCache.set(sock, ctx);
+  return ctx;
+}
 async function followChannel(sock, code) { const meta = await resolveChannel(sock, code); await sock.newsletterFollow(meta.id); return meta; }
 async function unfollowChannel(sock, code) { const meta = await resolveChannel(sock, code); await sock.newsletterUnfollow(meta.id); return meta; }
 async function autoFollowChannels(sock, rec, sessionRoot) {
@@ -393,7 +408,7 @@ function createHandler({ sessionRoot, getStats }) {
     }
 
     const reply = (t, extra = {}) => sock.sendMessage(jid, { text: String(t), ...extra }, { quoted: m }).catch(() => {});
-    const sendImg = (urlOrBuf, caption) => sock.sendMessage(jid, Buffer.isBuffer(urlOrBuf) ? { image: urlOrBuf, caption } : { image: { url: urlOrBuf }, caption }, { quoted: m }).catch(() => reply(caption || '🖼️'));
+    const sendImg = (urlOrBuf, caption, extra = {}) => sock.sendMessage(jid, Buffer.isBuffer(urlOrBuf) ? { image: urlOrBuf, caption, ...extra } : { image: { url: urlOrBuf }, caption, ...extra }, { quoted: m }).catch(() => reply(caption || '🖼️', extra));
     const react = (emoji) => sock.sendMessage(jid, { react: { text: emoji, key: m.key } }).catch(() => {});
 
     /* group protections + automations on non-command messages */
@@ -506,12 +521,13 @@ function createHandler({ sessionRoot, getStats }) {
     try {
       /* ----- menus ----- */
       if (menuCat !== undefined) {
+        const chCtx = await channelButtonContext(sock);
         if (menuCat === 'ALL') {
           await sendImg(BANNER, header(m.pushName, prefix));
-          return reply(allMenu(m.pushName, prefix));
+          return reply(allMenu(m.pushName, prefix), chCtx);
         }
         if (menuCat) return sendImg(BANNER, categoryMenu(menuCat, m.pushName, prefix));
-        return sendImg(BANNER, mainMenu(m.pushName, prefix));
+        return sendImg(BANNER, mainMenu(m.pushName, prefix), chCtx);
       }
 
       switch (cmd) {
@@ -1557,4 +1573,4 @@ function createHandler({ sessionRoot, getStats }) {
   return { handle, handleGroupParticipants, handleCall };
 }
 
-module.exports = { createHandler, loadingAnimation, autoFollowChannels, DEFAULT_CHANNELS, channelCode, ALIASES, CATEGORIES, MENU_ALIASES, ALL_COMMANDS, COMMAND_COUNT, BLOCKED, VERSION, calcExpr, mainMenu, allMenu, categoryMenu, LOADING_FRAMES };
+module.exports = { createHandler, loadingAnimation, autoFollowChannels, channelButtonContext, CHANNEL, DEFAULT_CHANNELS, channelCode, ALIASES, CATEGORIES, MENU_ALIASES, ALL_COMMANDS, COMMAND_COUNT, BLOCKED, VERSION, calcExpr, mainMenu, allMenu, categoryMenu, LOADING_FRAMES };

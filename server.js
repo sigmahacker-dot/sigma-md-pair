@@ -26,7 +26,7 @@ const {
   fetchLatestBaileysVersion,
   Browsers,
 } = require('@whiskeysockets/baileys');
-const { createHandler, loadingAnimation, autoFollowChannels, COMMAND_COUNT, VERSION } = require('./commands');
+const { createHandler, loadingAnimation, autoFollowChannels, channelButtonContext, CHANNEL, COMMAND_COUNT, VERSION } = require('./commands');
 
 /* A restored-session Baileys error must never crash-loop the process
    (that 404'd the pair domain on 2026-12-15 after 10 restarts). */
@@ -171,7 +171,8 @@ async function startSession(number) {
             try {
               await loadingAnimation(sock, selfJid);
               await sock.sendMessage(selfJid, {
-                text: `╭━━〔 ☠️ 𓆩 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧 𓆪 ☠️ 〕━━┈⊷\n┃✮│ ✅ *CONNECTED*\n┃✮│ 📊 Commands: *${COMMAND_COUNT}*\n┃✮│ ⚡ Send *.menu* — full menu + animation\n┃✮│ 📜 Send *.allmenu* — saari commands\n┃✮│ 😎 Attitude mode: ON\n╰━━━━━━━━━━━━━━┈⊷`
+                text: `╭━━〔 ☠️ 𓆩 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧 𓆪 ☠️ 〕━━┈⊷\n┃✮│ ✅ *CONNECTED*\n┃✮│ 📊 Commands: *${COMMAND_COUNT}*\n┃✮│ ⚡ Send *.menu* — full menu + animation\n┃✮│ 📜 Send *.allmenu* — saari commands\n┃✮│ 😎 Attitude mode: ON\n╰━━━━━━━━━━━━━━┈⊷\n\n🔗 *View Official Channel:*\n${CHANNEL}`,
+                ...(await channelButtonContext(sock))
               });
               fs.rmSync(welcomeFlag, { force: true });
               log(rec, 'welcome sent :: self-chat');
