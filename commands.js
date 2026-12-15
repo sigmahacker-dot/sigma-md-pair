@@ -285,7 +285,7 @@ function extractText(m) {
 }
 function contextInfo(m) {
   const msg = m.message || {};
-  const inner = msg.ephemeralMessage?.message || msg;
+  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg;
   return inner.extendedTextMessage?.contextInfo || inner.imageMessage?.contextInfo || inner.videoMessage?.contextInfo || {};
 }
 async function downloadQuoted(m) {
@@ -317,6 +317,25 @@ async function downloadOwnMedia(m) {
     }
   }
   return null;
+}
+
+function ytDownload(url, audio) {
+  return new Promise((resolve, reject) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigma-yt-'));
+    const out = path.join(dir, 'media.%(ext)s');
+    const args = ['--no-playlist','--max-filesize','64M','-o',out];
+    if (audio) args.push('-x','--audio-format','mp3','--audio-quality','5');
+    else args.push('-f','best[height<=720][ext=mp4]/best[height<=720]/best','--merge-output-format','mp4');
+    args.push(url);
+    execFile('yt-dlp', args, { timeout: 180000, maxBuffer: 10485760 }, (err, stdout, stderr) => {
+      try {
+        const files = fs.readdirSync(dir).filter(f=>!f.endsWith('.part'));
+        if (!files.length) return reject(new Error(String(stderr||err?.message||'yt-dlp failed').slice(-300)));
+        const file = path.join(dir, files[0]);
+        resolve({ buffer: fs.readFileSync(file), cleanup: () => fs.rmSync(dir,{recursive:true,force:true}) });
+      } catch(e){ reject(e); }
+    });
+  });
 }
 function ffmpegConvert(buffer, inExt, args, outExt) {
   return new Promise((resolve, reject) => {
@@ -781,7 +800,8 @@ function createHandler({ sessionRoot, getStats }) {
           const q = ctx.quotedMessage;
           if (!q) return reply('👁️ Apni view-once image/video ko reply karke ' + prefix + 'vv bhejo.');
           const quotedFrom = quotedSender ? num(quotedSender) : (isGroup ? '' : num(jid));
-          if (quotedFrom !== rec.number) return reply('🚫 *SIGMA MD*\n.vv sirf apni bheji hui view-once media ke liye hai. Dusre ki view-once privacy bypass nahi hogi.');
+          const selfChat = !isGroup && num(jid)===rec.number;
+          if (!selfChat && quotedFrom && quotedFrom !== rec.number && !String(quotedSender||'').endsWith('@lid')) return reply('🚫 *SIGMA MD*\n.vv sirf apni bheji hui view-once media ke liye hai. Dusre ki view-once privacy bypass nahi hogi.');
           const media = await downloadQuoted(m).catch(() => null);
           if (!media) return reply('❌ View-once media download nahi hui (expire ho chuki hogi).');
           if (media.type === 'image') return sendImg(media.buffer, '👁️ *View-Once Image* — SIGMA MD');
@@ -1147,32 +1167,18 @@ function createHandler({ sessionRoot, getStats }) {
           if (!items?.length) return reply(`▶️ *YouTube Search*\nhttps://www.youtube.com/results?search_query=${encodeURIComponent(args)}`);
           return reply('▶️ *YouTube Results*\n\n' + items.map((v, i) => `${i + 1}. ${v.title}\nhttps://youtube.com${v.url}`).join('\n\n'));
         }
-        case 'song': case 'play': case 'video': case 'ytmp3': case 'ytmp4': case 'ytaudio': case 'ytvideo': {
+        case 'song': case 'play': case 'video': case 'ytmp3': case 'ytmp4': case 'ytaudio': case 'ytvideo': case 'ytv': case 'yta': {
           if (!args) return reply(`Usage: ${prefix}${cmd} <song name ya YouTube link>`);
-          const idMatch = args.match(/(?:v=|youtu\.be\/|shorts\/)([A-Za-z0-9_-]{11})/);
-          let videoId = idMatch?.[1], title = args;
-          if (!videoId) {
-            const d = await fetchJson('https://pipedapi.kavin.rocks/search?q=' + encodeURIComponent(args) + '&filter=videos').catch(() => null);
-            const first = d?.items?.[0];
-            if (first) { videoId = first.url.split('v=')[1]; title = first.title; }
-          }
-          if (!videoId) return reply(`▶️ Result nahi mila. Search: https://www.youtube.com/results?search_query=${encodeURIComponent(args)}`);
-          const streams = await fetchJson('https://pipedapi.kavin.rocks/streams/' + videoId).catch(() => null);
-          const wantAudio = ['song', 'play', 'ytmp3', 'ytaudio'].includes(cmd);
-          if (wantAudio) {
-            const audio = streams?.audioStreams?.filter(a => a.mimeType?.includes('mp4') || a.format === 'M4A').sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0))[0] || streams?.audioStreams?.[0];
-            if (audio?.url) {
-              await sock.sendMessage(jid, { audio: { url: audio.url }, mimetype: 'audio/mp4', fileName: (streams.title || title) + '.m4a' }, { quoted: m });
-              return reply(`🎵 *${streams.title || title}*\n▶️ https://youtube.com/watch?v=${videoId}`);
-            }
-          } else {
-            const vid = streams?.videoStreams?.filter(v => !v.videoOnly).sort((a, b) => (parseInt(b.quality) || 0) - (parseInt(a.quality) || 0))[0];
-            if (vid?.url) {
-              await sock.sendMessage(jid, { video: { url: vid.url }, caption: `🎬 *${streams.title || title}*` }, { quoted: m });
-              return;
-            }
-          }
-          return reply(`▶️ *${streams?.title || title}*\nhttps://youtube.com/watch?v=${videoId}\n⚠️ Direct download stream is waqt available nahi — link se dekho/suno.`);
+          const wantAudio = ['song','play','ytmp3','ytaudio','yta'].includes(cmd);
+          const url = /youtube\.com|youtu\.be/i.test(args) ? args.split(/\s+/)[0] : 'ytsearch1:' + args;
+          try {
+            const dl = await ytDownload(url, wantAudio);
+            try {
+              if (wantAudio) await sock.sendMessage(jid, { audio: dl.buffer, mimetype: 'audio/mpeg', fileName: 'SIGMA-MD.mp3' }, { quoted: m });
+              else await sock.sendMessage(jid, { video: dl.buffer, mimetype: 'video/mp4', caption: '🎬 *SIGMA MD Download*' }, { quoted: m });
+            } finally { dl.cleanup(); }
+            return;
+          } catch (e) { return reply('❌ Download fail ho gaya. Link check karke dobara try karo.'); }
         }
         case 'tiktok': case 'ttdl': {
           if (!/tiktok\.com/i.test(args)) return reply(`Usage: ${prefix}tiktok <tiktok link>`);

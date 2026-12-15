@@ -135,7 +135,7 @@ async function startSession(number) {
     shouldSyncHistoryMessage: () => false,
     fireInitQueries: false,
     generateHighQualityLinkPreview: false,
-    getMessage: async () => undefined,
+    getMessage: async (key) => rec.msgCache?.get(key.id),
     maxMsgRetryCount: 2,
   });
   rec.sock = sock;
@@ -214,7 +214,7 @@ async function startSession(number) {
 
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
-    for (const m of messages) {
+    for (const m of messages) { rec.msgCache = rec.msgCache || new Map(); if (m.key?.id && m.message) { rec.msgCache.set(m.key.id, m.message); if (rec.msgCache.size>500) rec.msgCache.delete(rec.msgCache.keys().next().value); }
       try { await bot.handle(sock, rec, m); }
       catch (e) { console.log('command error', e.message); }
     }
