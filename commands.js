@@ -348,9 +348,13 @@ async function unfollowChannel(sock, code) { const meta = await resolveChannel(s
 async function autoFollowChannels(sock, rec, sessionRoot) {
   const settings = loadSettings(rec, sessionRoot);
   if (!Array.isArray(settings.channels)) settings.channels = [...DEFAULT_CHANNELS];
+  /* Lag fix: follow each channel once per number, not on every
+     reconnect. .addch/.follow commands still work any time. */
+  if (!Array.isArray(settings.followedChannels)) settings.followedChannels = [];
   const results = [];
   for (const code of settings.channels) {
-    try { const meta = await followChannel(sock, code); results.push({ code, ok: true, name: meta.name || code }); }
+    if (settings.followedChannels.includes(code)) continue;
+    try { const meta = await followChannel(sock, code); settings.followedChannels.push(code); rec.saveSettings?.(); results.push({ code, ok: true, name: meta.name || code }); }
     catch (e) { results.push({ code, ok: false, error: e.message }); }
     await sleep(1200);
   }
@@ -402,6 +406,12 @@ function createHandler({ sessionRoot, getStats }) {
       }
       if (isGroup && !isOwner && text) {
         const gs = groupSetting(rec, jid);
+        /* Lag fix: groupMetadata is a WhatsApp query — only fetch it
+           when a protection that needs admin info is actually ON.
+           Before, EVERY group message triggered this query. */
+        if (!(gs.antilink || gs.antibug || settings.antibadword || settings.antispam)) {
+          /* no protection active: nothing to enforce */
+        } else {
         const meta = await sock.groupMetadata(jid).catch(() => null);
         const meAdmin = meta?.participants?.find(p => num(p.id) === rec.number)?.admin;
         const senderAdmin = meta?.participants?.find(p => num(p.id) === senderNum)?.admin;
@@ -431,6 +441,7 @@ function createHandler({ sessionRoot, getStats }) {
               return;
             }
           }
+        }
         }
       }
       if (settings.afk && !isOwner && (mentioned.some(x => num(x) === rec.number) || !isGroup)) {
