@@ -21,9 +21,27 @@ const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
 let sharp = null;
 try { sharp = require('sharp'); } catch { /* image effects report unavailable */ }
 
-const BANNER = 'https://files.catbox.moe/2c4kji.png';
+let _bannerBuf = null;
+async function bannerBuffer() {
+  if (_bannerBuf) return _bannerBuf;
+  if (!sharp) return null;
+  const svg = `<svg width="1024" height="1024" xmlns="http://www.w3.org/2000/svg">
+    <defs><radialGradient id="g" cx="50%" cy="38%" r="65%">
+      <stop offset="0%" stop-color="#7a0d0d"/><stop offset="55%" stop-color="#2b0505"/><stop offset="100%" stop-color="#050505"/>
+    </radialGradient></defs>
+    <rect width="1024" height="1024" fill="url(#g)"/>
+    <circle cx="512" cy="390" r="240" fill="#c1121f" opacity="0.85"/>
+    <circle cx="512" cy="390" r="240" fill="none" stroke="#ff2e2e" stroke-width="6"/>
+    <text x="50%" y="47%" font-family="sans-serif" font-size="118" font-weight="900" fill="#ffffff" text-anchor="middle">SIGMA</text>
+    <text x="50%" y="59%" font-family="sans-serif" font-size="92" font-weight="900" fill="#ff2e2e" text-anchor="middle">MD BOT</text>
+    <text x="50%" y="72%" font-family="sans-serif" font-size="40" fill="#f5f5f5" text-anchor="middle">ATTITUDE LEVEL: MAXIMUM</text>
+    <text x="50%" y="88%" font-family="sans-serif" font-size="34" fill="#ffb3b3" text-anchor="middle">POWERED BY SIGMA MD</text>
+  </svg>`;
+  _bannerBuf = await sharp(Buffer.from(svg)).jpeg({ quality: 88 }).toBuffer();
+  return _bannerBuf;
+}
 const CHANNEL = 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I';
-const VERSION = '5.2';
+const VERSION = '5.6';
 const DEFAULT_CHANNELS = ['0029VbE0bx5BKfhvceuZrE1I','0029Vb8pZZq0wajvQilzCJ3s','0029Vb93GjN9WtC3I4lIzQ24'];
 
 /* ---------------- command registry (menu source of truth) ---------------- */
@@ -31,7 +49,7 @@ const CATEGORIES = {
   '👑 OWNER': ['public', 'private', 'self', 'mode', 'block', 'unblock', 'autobio', 'autoread', 'autotyping', 'autorecoding', 'autopresence', 'autoviewstatus', 'autolikestatus', 'autoreact', 'anticall', 'antidelete', 'chatbot', 'setprefix', 'prefix', 'setprofile', 'restart', 'users', 'cleartmp'],
   '👥 GROUP': ['add', 'kick', 'promote', 'demote', 'promoteall', 'demoteall', 'mute', 'unmute', 'close', 'open', 'opentime', 'closetime', 'tagall', 'everyone', 'hidetag', 'tag', 'tagadmin', 'tagme', 'listadmin', 'listonline', 'groupinfo', 'groupjid', 'jid', 'linkgc', 'grouplink', 'resetlink', 'setname', 'setdesc', 'setppgc', 'join', 'leave', 'creategc', 'accept', 'poll', 'welcome', 'goodbye', 'antilink', 'antibug', 'warn', 'resetwarn', 'checkadmin', 'delete', 'react', 'getpp', 'getdp', 'getbio'],
   '🤖 AI': ['ai', 'gpt', 'gemini', 'deepseek', 'bing', 'chatbotai', 'imagine', 'flux', 'pixart', 'text2img', 'animagine', 'rewrite', 'aidetect'],
-  '⬇️ DOWNLOAD': ['song', 'play', 'video', 'ytmp3', 'ytmp4', 'yts', 'ytsearch', 'tiktok', 'apk', 'spotify', 'pinterest', 'reddit', 'lyrics', 'movie', 'wallpaper'],
+  '⬇️ DOWNLOAD': ['song', 'play', 'video', 'ytmp3', 'ytmp4', 'ytv', 'yta', 'yts', 'ytsearch', 'tiktok', 'apk', 'spotify', 'pinterest', 'reddit', 'lyrics', 'movie', 'wallpaper'],
   '🛠️ TOOL': ['ping', 'speed', 'alive', 'runtime', 'uptime', 'owner', 'repo', 'calc', 'math', 'qr', 'qrcode', 'readqr', 'translate', 'weather', 'wiki', 'define', 'google', 'github', 'npm', 'crypto', 'currency', 'shorturl', 'tinyurl', 'base64', 'binary', 'hex', 'morse', 'reverse', 'readmore', 'password', 'whois', 'dnslookup', 'ssweb', 'screenshot', 'serverinfo', 'device', 'speedtest', 'myip', 'time', 'date', 'tts', 'gtts', 'reminder', 'timer', 'afk', 'news', 'technews', 'playstore', 'recipe', 'book'],
   '🎉 FUN': ['joke', 'dadjoke', 'quote', 'fact', 'catfact', 'dogfact', 'sciencefact', 'trivia', 'riddle', 'truth', 'dare', '8ball', 'coinflip', 'dice', 'roll', 'rps', 'slot', 'ship', 'roast', 'compliment', 'insult', 'flirt', 'pickupline', 'advice', 'wouldyourather', 'hack', 'character', 'emojimix', 'ascii', 'meme', 'stupidcheck', 'hotcheck', 'smartcheck', 'coolcheck', 'evilcheck', 'waifucheck', 'mymood', 'tictactoe', 'guess', 'wcg'],
   '🕌 ISLAMIC': ['quran', 'hadith', 'dua', 'prayer', 'qibla', 'asmaulhusna', 'islamicquote', 'motivation', 'nahjulbalagha', 'poetry', 'shayari', 'poem'],
@@ -131,6 +149,28 @@ async function fetchText(url, ms = 20000) {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return await r.text();
   } finally { clearTimeout(t); }
+}
+async function fetchBuffer(url, ms = 45000) {
+  /* Mozilla UA par nekos.best 403 deta hai; pollinations kabhi 402
+     (queue/rate) deta hai — ek retry lazmi hai warna imagine/logo/
+     waifu commands aadhi dafa fail hotay thay. */
+  let lastErr;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: c.signal, redirect: 'follow', headers: { 'User-Agent': 'SIGMA-MD-BOT/5.6' } });
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (!buf.length) throw new Error('empty response');
+      return buf;
+    } catch (e) {
+      lastErr = e;
+      if (!/HTTP (402|403|429|5\d\d)/.test(e.message)) break;
+      /* pollinations free limit: 1 image / 45s per network (402) */
+      await sleep(/HTTP 402/.test(e.message) ? 22000 : 2500 * (attempt + 1));
+    } finally { clearTimeout(t); }
+  }
+  throw lastErr;
 }
 function hashPct(str) {
   let h = 0; for (const ch of String(str)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
@@ -279,63 +319,83 @@ function groupSetting(rec, jid) {
 
 /* ---------------- message context ---------------- */
 function extractText(m) {
-  const msg = m.message || {};
-  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg;
+  const inner = unwrapMessage(m.message || {});
   return (inner.conversation || inner.extendedTextMessage?.text || inner.imageMessage?.caption || inner.videoMessage?.caption || '').trim();
 }
 function contextInfo(m) {
-  const msg = m.message || {};
-  const inner = msg.ephemeralMessage?.message || msg.viewOnceMessage?.message || msg.viewOnceMessageV2?.message || msg;
+  const inner = unwrapMessage(m.message || {});
   return inner.extendedTextMessage?.contextInfo || inner.imageMessage?.contextInfo || inner.videoMessage?.contextInfo || {};
 }
-async function downloadQuoted(m) {
-  const ctx = contextInfo(m);
-  const q = ctx.quotedMessage;
-  if (!q) return null;
-  const inner = q.ephemeralMessage?.message || q.viewOnceMessage?.message || q.viewOnceMessageV2?.message || q.viewOnceMessageV2Extension?.message || q;
+function unwrapMessage(msg) {
+  let cur = msg || {};
+  for (let i = 0; i < 6; i++) {
+    const inner = cur.ephemeralMessage?.message || cur.viewOnceMessage?.message ||
+      cur.viewOnceMessageV2?.message || cur.viewOnceMessageV2Extension?.message ||
+      cur.deviceSentMessage?.message || cur.documentWithCaptionMessage?.message;
+    if (!inner) break;
+    cur = inner;
+  }
+  return cur;
+}
+async function mediaFromMessage(msg) {
+  const inner = unwrapMessage(msg);
   const types = [['imageMessage', 'image'], ['videoMessage', 'video'], ['audioMessage', 'audio'], ['stickerMessage', 'sticker'], ['documentMessage', 'document']];
   for (const [key, type] of types) {
     if (inner[key]) {
       const stream = await downloadContentFromMessage(inner[key], type);
       const chunks = [];
       for await (const c of stream) chunks.push(c);
-      return { buffer: Buffer.concat(chunks), type, mime: inner[key].mimetype || '' };
+      const buffer = Buffer.concat(chunks);
+      if (!buffer.length) throw new Error('media empty (expire ho chuki hogi)');
+      return { buffer, type, mime: inner[key].mimetype || '' };
     }
   }
   return null;
+}
+async function downloadQuoted(m) {
+  const q = contextInfo(m).quotedMessage;
+  return q ? mediaFromMessage(q) : null;
 }
 async function downloadOwnMedia(m) {
-  const msg = m.message || {};
-  const inner = msg.ephemeralMessage?.message || msg;
-  const types = [['imageMessage', 'image'], ['videoMessage', 'video'], ['audioMessage', 'audio'], ['stickerMessage', 'sticker']];
-  for (const [key, type] of types) {
-    if (inner[key]) {
-      const stream = await downloadContentFromMessage(inner[key], type);
-      const chunks = [];
-      for await (const c of stream) chunks.push(c);
-      return { buffer: Buffer.concat(chunks), type, mime: inner[key].mimetype || '' };
-    }
-  }
-  return null;
+  return mediaFromMessage(m.message || {});
 }
 
-function ytDownload(url, audio) {
+function ytDownloadOnce(url, audio, extraArgs) {
   return new Promise((resolve, reject) => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sigma-yt-'));
     const out = path.join(dir, 'media.%(ext)s');
-    const args = ['--no-playlist','--max-filesize','64M','-o',out];
-    if (audio) args.push('-x','--audio-format','mp3','--audio-quality','5');
-    else args.push('-f','best[height<=720][ext=mp4]/best[height<=720]/best','--merge-output-format','mp4');
+    /* --js-runtimes node is REQUIRED: without a JS runtime current
+       yt-dlp gets no usable YouTube formats ("Requested format is
+       not available" — yahi wajah thi .ytmp4/.play fail honay ki).
+       --remote-components lets it fetch the EJS challenge solver. */
+    const args = ['--no-playlist', '--no-warnings', '--retries', '3', '--socket-timeout', '30',
+      '--js-runtimes', 'node', '--remote-components', 'ejs:github',
+      '--max-filesize', '64M', '-o', out, ...extraArgs];
+    if (audio) args.push('-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '5');
+    else args.push('-f', 'bv*[height<=720][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/b',
+      '--merge-output-format', 'mp4');
     args.push(url);
-    execFile('yt-dlp', args, { timeout: 180000, maxBuffer: 10485760 }, (err, stdout, stderr) => {
+    execFile('yt-dlp', args, { timeout: 240000, maxBuffer: 10485760 }, (err, stdout, stderr) => {
       try {
-        const files = fs.readdirSync(dir).filter(f=>!f.endsWith('.part'));
-        if (!files.length) return reject(new Error(String(stderr||err?.message||'yt-dlp failed').slice(-300)));
+        const files = fs.readdirSync(dir).filter(f => !f.endsWith('.part') && !/\.f\d+\./.test(f));
+        if (!files.length) {
+          fs.rmSync(dir, { recursive: true, force: true });
+          const tail = String(stderr || err?.message || 'yt-dlp failed').trim().split('\n').filter(Boolean).pop() || 'yt-dlp failed';
+          return reject(new Error(tail.slice(0, 220)));
+        }
         const file = path.join(dir, files[0]);
-        resolve({ buffer: fs.readFileSync(file), cleanup: () => fs.rmSync(dir,{recursive:true,force:true}) });
-      } catch(e){ reject(e); }
+        resolve({ buffer: fs.readFileSync(file), cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) });
+      } catch (e) { reject(e); }
     });
   });
+}
+async function ytDownload(url, audio) {
+  try { return await ytDownloadOnce(url, audio, []); }
+  catch (e1) {
+    console.log('yt-dlp attempt1 failed:', e1.message);
+    /* fallback client jo aksar datacenter IP par chal jata hai */
+    return ytDownloadOnce(url, audio, ['--extractor-args', 'youtube:player_client=android_vr,web_safari']);
+  }
 }
 function ffmpegConvert(buffer, inExt, args, outExt) {
   return new Promise((resolve, reject) => {
@@ -426,8 +486,23 @@ function createHandler({ sessionRoot, getStats }) {
       return;
     }
 
-    const reply = (t, extra = {}) => sock.sendMessage(jid, { text: String(t), ...extra }, { quoted: m }).catch(() => {});
-    const sendImg = (urlOrBuf, caption, extra = {}) => sock.sendMessage(jid, Buffer.isBuffer(urlOrBuf) ? { image: urlOrBuf, caption, ...extra } : { image: { url: urlOrBuf }, caption, ...extra }, { quoted: m }).catch(() => reply(caption || '🖼️', extra));
+    const reply = (t, extra = {}) => sock.sendMessage(jid, { text: String(t), ...extra }, { quoted: m })
+      .catch(e => { console.log('reply send failed:', e.message); });
+    /* Image URL Baileys ko denay se fail silent hota tha (dead banner
+       host par menu hi nahi aata tha). Ab buffer khud fetch + verify
+       karke bhejte hain, fail ho to caption text lazmi jata hai. */
+    const sendImg = async (urlOrBuf, caption, extra = {}) => {
+      try {
+        let buf = Buffer.isBuffer(urlOrBuf) ? urlOrBuf : null;
+        if (!buf && urlOrBuf === 'SIGMA_BANNER') buf = await bannerBuffer();
+        if (!buf) buf = await fetchBuffer(urlOrBuf);
+        if (!buf) throw new Error('no image');
+        return await sock.sendMessage(jid, { image: buf, caption, ...extra }, { quoted: m });
+      } catch (e) {
+        console.log('sendImg failed:', e.message);
+        return reply(caption || '🖼️', extra);
+      }
+    };
     const react = (emoji) => sock.sendMessage(jid, { react: { text: emoji, key: m.key } }).catch(() => {});
 
     /* group protections + automations on non-command messages */
@@ -542,11 +617,11 @@ function createHandler({ sessionRoot, getStats }) {
       if (menuCat !== undefined) {
         const chCtx = await channelButtonContext(sock);
         if (menuCat === 'ALL') {
-          await sendImg(BANNER, header(m.pushName, prefix));
+          await sendImg('SIGMA_BANNER', header(m.pushName, prefix));
           return reply(allMenu(m.pushName, prefix), chCtx);
         }
-        if (menuCat) return sendImg(BANNER, categoryMenu(menuCat, m.pushName, prefix));
-        return sendImg(BANNER, mainMenu(m.pushName, prefix), chCtx);
+        if (menuCat) return sendImg('SIGMA_BANNER', categoryMenu(menuCat, m.pushName, prefix));
+        return sendImg('SIGMA_BANNER', mainMenu(m.pushName, prefix), chCtx);
       }
 
       switch (cmd) {
@@ -561,7 +636,7 @@ function createHandler({ sessionRoot, getStats }) {
         case 'alive': case 'runtime': case 'uptime':
           return reply(`🟢 *Bot Status:* ONLINE\n👑 *Owner:* 𓆩 𝗦𝗜𝗚𝗠𝗔-ＭＤ 𓆪\n⏱️ *Uptime:* ${runtime(process.uptime())}\n📊 *Commands:* ${COMMAND_COUNT}\n😎 Attitude level: maximum 🔥`);
         case 'owner': case 'contact':
-          return sendImg(BANNER, `👑 *𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓*\n👤 Owner: Yawar Rawi\n📦 Version: ${VERSION}\n📊 Commands: ${COMMAND_COUNT}\n🔗 Channel: ${CHANNEL}`);
+          return sendImg('SIGMA_BANNER', `👑 *𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓*\n👤 Owner: Yawar Rawi\n📦 Version: ${VERSION}\n📊 Commands: ${COMMAND_COUNT}\n🔗 Channel: ${CHANNEL}`);
         case 'repo':
           return reply('📦 *SIGMA MD*\nPair site + bot core repo: https://github.com/sigmahacker-dot/sigma-md-pair');
         case 'users': {
@@ -762,8 +837,6 @@ function createHandler({ sessionRoot, getStats }) {
         }
         case 'pair':
           return reply('🔗 *SIGMA MD Pair Website*\nhttps://sigma-md-pair-production.up.railway.app/pair\nNumber dalo, pair code lo, WhatsApp linked devices mein lagao 😎');
-        case 'follow':
-          return reply(`📢 *Follow SIGMA MD Channel*\n${CHANNEL}`);
         case 'mycmd':
           return reply(`📜 *My Commands:* ${COMMAND_COUNT}\n${prefix}allmenu — saari list\n${prefix}menu — categories`);
         case 'pastebin': {
@@ -799,11 +872,20 @@ function createHandler({ sessionRoot, getStats }) {
              else's view-once is their privacy choice — not bypassed. */
           const q = ctx.quotedMessage;
           if (!q) return reply('👁️ Apni view-once image/video ko reply karke ' + prefix + 'vv bhejo.');
-          const quotedFrom = quotedSender ? num(quotedSender) : (isGroup ? '' : num(jid));
-          const selfChat = !isGroup && num(jid)===rec.number;
-          if (!selfChat && quotedFrom && quotedFrom !== rec.number && !String(quotedSender||'').endsWith('@lid')) return reply('🚫 *SIGMA MD*\n.vv sirf apni bheji hui view-once media ke liye hai. Dusre ki view-once privacy bypass nahi hogi.');
-          const media = await downloadQuoted(m).catch(() => null);
-          if (!media) return reply('❌ View-once media download nahi hui (expire ho chuki hogi).');
+          /* DM mein contextInfo.participant aksar undefined hota hai —
+             pehle quotedFrom chat partner ban jata tha aur apni hi
+             view-once bhi refuse ho jati thi. participantAlt LID ka
+             asal number deta hai. */
+          const quotedAlt = ctx.participantAlt || ctx.remoteJidAlt || '';
+          const quotedNums = [quotedSender, quotedAlt].filter(Boolean).map(num);
+          const selfChat = !isGroup && num(jid) === rec.number;
+          const ownQuoted = selfChat || quotedNums.includes(rec.number) ||
+            (!isGroup && !quotedSender); // DM, no participant = quoted apna message
+          if (!ownQuoted) return reply('🚫 *SIGMA MD*\n.vv sirf apni bheji hui view-once media ke liye hai. Dusre ki view-once privacy bypass nahi hogi.');
+          let media = null;
+          try { media = await downloadQuoted(m); }
+          catch (e) { return reply('❌ View-once download fail: ' + String(e.message).slice(0, 140) + '\nMedia expire ho chuki hogi — nayi view-once bhej kar reply karo.'); }
+          if (!media) return reply('❌ Is quoted message mein media nahi mili. View-once image/video ko reply karke ' + prefix + 'vv bhejo.');
           if (media.type === 'image') return sendImg(media.buffer, '👁️ *View-Once Image* — SIGMA MD');
           if (media.type === 'video') { await sock.sendMessage(jid, { video: media.buffer, caption: '👁️ *View-Once Video* — SIGMA MD' }, { quoted: m }); return; }
           if (media.type === 'audio') { await sock.sendMessage(jid, { audio: media.buffer, mimetype: media.mime || 'audio/mp4' }, { quoted: m }); return; }
@@ -1178,13 +1260,13 @@ function createHandler({ sessionRoot, getStats }) {
               else await sock.sendMessage(jid, { video: dl.buffer, mimetype: 'video/mp4', caption: '🎬 *SIGMA MD Download*' }, { quoted: m });
             } finally { dl.cleanup(); }
             return;
-          } catch (e) { return reply('❌ Download fail ho gaya. Link check karke dobara try karo.'); }
+          } catch (e) { console.log('yt download failed:', e.message); return reply('❌ Download fail: ' + String(e.message).slice(0, 200) + '\nLink/naam check karke dobara try karo.'); }
         }
         case 'tiktok': case 'ttdl': {
           if (!/tiktok\.com/i.test(args)) return reply(`Usage: ${prefix}tiktok <tiktok link>`);
           const d = await fetchJson('https://www.tikwm.com/api/?url=' + encodeURIComponent(args));
           if (!d.data?.play) return reply('❌ TikTok video nahi mila is link se.');
-          await sock.sendMessage(jid, { video: { url: d.data.play }, caption: `🎵 ${d.data.title || 'TikTok'}\n> SIGMA MD` }, { quoted: m });
+          await sock.sendMessage(jid, { video: await fetchBuffer(d.data.play, 60000), caption: `🎵 ${d.data.title || 'TikTok'}\n> SIGMA MD` }, { quoted: m });
           return;
         }
         case 'apk': case 'apkdl':
@@ -1215,7 +1297,7 @@ function createHandler({ sessionRoot, getStats }) {
         }
         case 'wallpaper': case 'wp': {
           const kw = args || 'mountain nature';
-          return sendImg('https://loremflickr.com/1080/1920/' + encodeURIComponent(kw.replace(/\s+/g, ',')) + '?random=' + Date.now(), `🖼️ Wallpaper: ${kw}`);
+          return sendImg('https://image.pollinations.ai/prompt/' + encodeURIComponent(kw + ' wallpaper, vertical, ultra detailed') + '?width=1080&height=1920&nologo=true&seed=' + Math.floor(Math.random() * 99999), `🖼️ Wallpaper: ${kw}`);
         }
 
         /* ----- fun ----- */
@@ -1413,38 +1495,45 @@ function createHandler({ sessionRoot, getStats }) {
         case 'anime': case 'animesearch': case 'manga': {
           if (!args) return reply(`Usage: ${prefix}${cmd} Naruto`);
           const kind = cmd === 'manga' ? 'manga' : 'anime';
-          const d = await fetchJson(`https://api.jikan.moe/v4/${kind}?q=${encodeURIComponent(args)}&limit=1`);
-          const a = d.data?.[0];
-          if (!a) return reply('🎌 Nahi mila.');
-          return sendImg(a.images?.jpg?.large_image_url, `🎌 *${a.title}*\n⭐ Score: ${a.score || '-'}\n📺 ${a.type || ''} · ${a.episodes ? a.episodes + ' eps' : a.chapters ? a.chapters + ' chapters' : ''}\n\n${(a.synopsis || '').slice(0, 700)}`);
+          try {
+            const d = await fetchJson(`https://api.jikan.moe/v4/${kind}?q=${encodeURIComponent(args)}&limit=1`, 20000);
+            const a = d.data?.[0];
+            if (!a) return reply('🎌 Nahi mila.');
+            return sendImg(a.images?.jpg?.large_image_url, `🎌 *${a.title}*\n⭐ Score: ${a.score || '-'}\n📺 ${a.type || ''} · ${a.episodes ? a.episodes + ' eps' : a.chapters ? a.chapters + ' chapters' : ''}\n\n${(a.synopsis || '').slice(0, 700)}`);
+          } catch {
+            /* Jikan kuch networks se unreachable hai — command khali na jaye */
+            return sendImg('https://image.pollinations.ai/prompt/' + encodeURIComponent(args + ' anime poster art') + '?width=800&height=1000&nologo=true&seed=' + Math.floor(Math.random() * 99999), `🎌 *${args}* — SIGMA MD`);
+          }
         }
         default: {
           /* emoji reaction commands from original zip */
           const EMOJI_REACT = { anger: '😡', confused: '😕', heart: '❤️', gun: '🔫', worm: '🪱', respect: '🫡', thumbsup: '👍', sad: '😢', shy: '🥺', jadu: '🪄', magic: '✨' };
           if (EMOJI_REACT[cmd]) { await react(EMOJI_REACT[cmd]); return reply(`${EMOJI_REACT[cmd]} *${cmd}* — SIGMA MD 😎`); }
-          /* anime<reaction> aliases e.g. animehug, animebite */
-          if (cmd.startsWith('anime') && cmd.length > 5) {
-            const rest = cmd.slice(5);
-            const WAIFU_ALL = ['waifu', 'neko', 'shinobu', 'megumin', 'bully', 'cuddle', 'cry', 'hug', 'awoo', 'kiss', 'lick', 'pat', 'smug', 'bonk', 'yeet', 'blush', 'smile', 'wave', 'highfive', 'handhold', 'nom', 'bite', 'slap', 'happy', 'wink', 'poke', 'dance', 'cringe', 'glomp', 'kill', 'laugh'];
-            if (WAIFU_ALL.includes(rest)) {
-              const d = await fetchJson('https://api.waifu.pics/sfw/' + rest);
-              return sendImg(d.url, `🎌 ${cmd} — SIGMA MD`);
+          /* anime reactions via nekos.best (waifu.pics dead hai) */
+          const NEKOS_MAP = { waifu: 'waifu', neko: 'neko', neko2: 'neko', shinobu: 'waifu', megumin: 'waifu',
+            bully: 'slap', cuddle: 'hug', cry: 'cry', hug: 'hug', awoo: 'happy', kiss: 'kiss', lick: 'kiss',
+            pat: 'pat', smug: 'smug', bonk: 'bonk', yeet: 'yeet', blush: 'blush', smile: 'smile', wave: 'wave',
+            highfive: 'highfive', handhold: 'handhold', nom: 'nom', bite: 'bite', slap: 'slap', happy: 'happy',
+            wink: 'wink', poke: 'poke', dance: 'dance', cringe: 'cry', glomp: 'hug', laugh: 'laugh', kill: 'bonk' };
+          const reactCat = cmd.startsWith('anime') && cmd.length > 5 ? NEKOS_MAP[cmd.slice(5)] : NEKOS_MAP[cmd];
+          if (reactCat) {
+            const d = await fetchJson('https://nekos.best/api/v2/' + reactCat);
+            const url = d.results?.[0]?.url;
+            if (!url) return reply('🎌 Image nahi mili, dobara try karo.');
+            if (url.endsWith('.gif')) {
+              const buf = await fetchBuffer(url);
+              await sock.sendMessage(jid, { video: buf, gifPlayback: true, caption: `🎌 ${cmd} — SIGMA MD` }, { quoted: m });
+              return;
             }
-          }
-          /* waifu.pics reaction categories */
-          const WAIFU = ['waifu', 'neko', 'shinobu', 'megumin', 'bully', 'cuddle', 'cry', 'hug', 'awoo', 'kiss', 'lick', 'pat', 'smug', 'bonk', 'yeet', 'blush', 'smile', 'wave', 'highfive', 'handhold', 'nom', 'bite', 'slap', 'happy', 'wink', 'poke', 'dance', 'cringe', 'glomp', 'laugh', 'kill', 'neko2'];
-          if (WAIFU.includes(cmd)) {
-            const cat = cmd === 'neko2' ? 'neko' : cmd;
-            const d = await fetchJson('https://api.waifu.pics/sfw/' + cat);
-            return sendImg(d.url, `🎌 ${cmd} — SIGMA MD`);
+            return sendImg(url, `🎌 ${cmd} — SIGMA MD`);
           }
           /* anime character lookup (real character art via Jikan) */
           const CHARS = ['naruto', 'sasuke', 'sakura', 'kakashi', 'luffy', 'zoro', 'goku', 'nezuko', 'tanjiro', 'mikasa', 'eren', 'gojo', 'itachi', 'madara', 'hinata', 'rem', 'emilia', 'asuna', 'kirito', 'boruto', 'deidara', 'doraemon', 'erza', 'hestia', 'kurumi', 'miku', 'minato', 'tsunade', 'yuki', 'yumeko', 'akiyama', 'asuna', 'ayuzawa', 'chiho', 'elaina', 'gremory', 'husbu', 'inori', 'isuzu', 'itori', 'kaga', 'kagura', 'keneki', 'kotori', 'onepiece', 'rize', 'sagiri', 'shota', 'yotsuba', 'jennie', 'jennie1', 'jisoo', 'kaori', 'ryujin', 'yuki1', 'rosee', 'exo', 'svt', 'ana'];
           if (CHARS.includes(cmd)) {
-            const d = await fetchJson('https://api.jikan.moe/v4/characters?q=' + encodeURIComponent(cmd) + '&limit=1');
-            const c = d.data?.[0];
+            const d = await fetchJson('https://api.jikan.moe/v4/characters?q=' + encodeURIComponent(cmd) + '&limit=1', 20000).catch(() => null);
+            const c = d?.data?.[0];
             if (c?.images?.jpg?.image_url) return sendImg(c.images.jpg.image_url, `🎌 *${c.name}*\n❤️ Favourites: ${c.favorites?.toLocaleString() || '-'}`);
-            return sendImg('https://loremflickr.com/800/1000/anime?random=' + Date.now(), '🎌 ' + cmd);
+            return sendImg('https://image.pollinations.ai/prompt/' + encodeURIComponent(cmd + ' anime character portrait') + '?width=800&height=1000&nologo=true&seed=' + Math.floor(Math.random() * 99999), '🎌 ' + cmd);
           }
           /* check-% fun commands */
           if (/check$/.test(cmd)) {
@@ -1454,7 +1543,7 @@ function createHandler({ sessionRoot, getStats }) {
           }
           /* wallpaper keyword commands */
           const WALLS = { city: 'city night', night: 'night stars', sunset: 'sunset', rain: 'rain', mountain: 'mountain', mountains: 'mountains', nature: 'nature', animewall: 'anime', gamingwall: 'gaming', gamewall: 'gaming', islamicwall: 'mosque islamic', quranwall: 'quran mosque', hackerwall: 'hacker code', cyberpunk: 'cyberpunk city', aesthetic: 'aesthetic', china: 'china', japan: 'japan', korea: 'korea', indonesia: 'indonesia', malaysia: 'malaysia', thailand: 'thailand', vietnam: 'vietnam', hijab: 'hijab fashion', cosplay: 'cosplay', couple: 'couple', flowers: 'flowers', rose: 'rose', moon: 'moon', star: 'stars galaxy', space: 'space galaxy', pubg: 'gaming battle', freefire: 'gaming fire', mobilelegends: 'gaming legend', bts: 'concert music', blackpink: 'kpop concert', chinese: 'china city', indonesian: 'indonesia bali', japanese: 'japan tokyo', korean: 'korea seoul', malaysian: 'malaysia kuala lumpur', thai: 'thailand bangkok', vietnamese: 'vietnam', cybergirl: 'cyberpunk girl', 'maid-pic': 'anime maid', mlnime: 'anime gaming', wallml: 'gaming legend', wallmlnime: 'anime gaming', wallhp: 'phone wallpaper nature', phonewallpaper: 'phone wallpaper mountain', galaxywallpaper: 'galaxy stars', gamewallpaper: 'gaming', gaming: 'gaming setup', pubgwall: 'gaming battle', spacewall: 'space galaxy', jail: 'prison bars', cewek: 'hijab fashion portrait' };
-          if (WALLS[cmd]) return sendImg('https://loremflickr.com/1080/1920/' + encodeURIComponent(WALLS[cmd].replace(/\s+/g, ',')) + '?random=' + Date.now(), `🖼️ ${cmd} wallpaper — SIGMA MD`);
+          if (WALLS[cmd]) return sendImg('https://image.pollinations.ai/prompt/' + encodeURIComponent(WALLS[cmd] + ' wallpaper, vertical, ultra detailed') + '?width=1080&height=1920&nologo=true&seed=' + Math.floor(Math.random() * 99999), `🖼️ ${cmd} wallpaper — SIGMA MD`);
           /* logo / text-effect commands via AI image */
           const LOGO_STYLES = { logo: 'premium 3D logo', logo2: 'luxury logo', makelogo: 'premium logo', createlogo: 'premium logo', logomaker: 'premium logo', advancedlogo: 'advanced 3D logo', neon: 'neon glow text', neontext: 'neon glow text', neonglitch: 'neon glitch text', glitch: 'glitch effect text', glitchtext: 'glitch effect text', gold: 'gold luxury text', goldtext: 'gold luxury text', '3dtext': '3D bold text', text3d: '3D bold text', fire: 'fire flames text', firetext: 'fire flames text', galaxy: 'galaxy space text', galaxystyle: 'galaxy space text', luxury: 'luxury gold text', luxurygold: 'luxury gold text', royal: 'royal crown text', royaltext: 'royal crown text', metal: 'metallic steel text', chrome: 'chrome metallic text', gradient: 'gradient colorful text', gradienttext: 'gradient colorful text', blackpinkstyle: 'black pink kpop style text', blackpinklogo: 'black pink logo', marvel: 'marvel superhero text', avengers: 'avengers superhero text', hacker: 'hacker terminal green text', gaminglogo: 'gaming esports logo', graffiti: 'graffiti street art text', graffititext: 'graffiti street art text', rainbow: 'rainbow colorful text', rainbowtext: 'rainbow colorful text', thunder: 'lightning thunder text', lightning: 'lightning text', water: 'water splash text', watertext: 'water splash text', frozen: 'frozen ice text', retro: 'retro vintage text', retrotext: 'retro vintage text', cyber: 'cyberpunk neon text', maketext: 'stylish text art', teximg: 'stylish text art', writetext: 'handwritten stylish text', typographytext: 'typography poster text', cartoonstyle: 'cartoon style text', papercutstyle: 'paper cut art text', flagtext: 'flag colors text', advancedglow: 'advanced glow text', lighteffects: 'light effects text', sandsummer: 'sand beach text', summerbeach: 'summer beach text', underwatertext: 'underwater text', multicoloredneon: 'multicolored neon text', glowingtext: 'glowing text', pixelglitch: 'pixel glitch text', effectclouds: 'clouds sky text', freecreate: 'creative text art', style1917: '1917 vintage text', gfx1: 'gaming gfx banner', gfx2: 'gaming gfx banner', gfx3: 'gaming gfx banner', gfx4: 'gaming gfx banner', gfx5: 'gaming gfx banner', gfx6: 'gaming gfx banner', gfx7: 'gaming gfx banner', gfx8: 'gaming gfx banner', gfx9: 'gaming gfx banner', gfx10: 'gaming gfx banner', gfx11: 'gaming gfx banner', gfx12: 'gaming gfx banner', blackpink: 'black pink kpop style text', animetext: 'anime style text', carbon: 'code carbon dark text', bookcover: 'book cover design', deletingtext: 'erased deleting text', flag3dtext: '3D flag text', floral: 'floral flowers text', ice: 'ice frozen text', horror: 'horror scary text', makingneon: 'neon making text', makelogo2: 'premium logo', watercolortext: 'watercolor painting text', teximage: 'stylish text art', textimg: 'stylish text art', tweetgen: 'social media post screenshot text' };
           if (LOGO_STYLES[cmd]) {
@@ -1481,7 +1570,7 @@ function createHandler({ sessionRoot, getStats }) {
       }
       if ((c === 'sticker' || c === 's') && args && !(await downloadQuoted(m).catch(() => null))) {
         if (!sharp) return reply('❌ Sticker engine (sharp) server par available nahi.');
-        const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" fill="#02120a"/><text x="50%" y="46%" font-family="sans-serif" font-size="54" font-weight="bold" fill="#00ff66" text-anchor="middle">${args.slice(0, 24).replace(/[<>&]/g, '')}</text><text x="50%" y="60%" font-family="sans-serif" font-size="30" fill="#ffffff" text-anchor="middle">SIGMA MD 😎</text></svg>`;
+        const svg = `<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg"><rect width="512" height="512" fill="#02120a"/><text x="50%" y="46%" font-family="sans-serif" font-size="54" font-weight="bold" fill="#00ff66" text-anchor="middle">${args.slice(0, 24).replace(/[<>&]/g, '')}</text><text x="50%" y="60%" font-family="sans-serif" font-size="30" fill="#ffffff" text-anchor="middle">SIGMA MD</text></svg>`;
         const webp = await sharp(Buffer.from(svg)).webp().toBuffer();
         await sock.sendMessage(jid, { sticker: webp }, { quoted: m });
         return;
@@ -1492,6 +1581,12 @@ function createHandler({ sessionRoot, getStats }) {
         if (media.type === 'sticker' && c !== 'wm' && c !== 'swm') {
           await sock.sendMessage(jid, { sticker: media.buffer }, { quoted: m });
           return reply('✅ Sticker saved — long press karke add kar lo.');
+        }
+        if (media.type === 'video') {
+          const webp = await ffmpegConvert(media.buffer, 'mp4',
+            ['-t', '6', '-vf', 'fps=12,scale=512:512:force_original_aspect_ratio=decrease,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=black@0,format=yuva420p', '-loop', '0', '-an', '-c:v', 'libwebp_anim', '-q:v', '60'], 'webp');
+          await sock.sendMessage(jid, { sticker: webp }, { quoted: m });
+          return;
         }
         if (!sharp) return reply('❌ Sticker engine (sharp) server par available nahi.');
         let img = sharp(media.buffer).resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } });
