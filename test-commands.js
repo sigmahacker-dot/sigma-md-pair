@@ -48,7 +48,7 @@ const texts = (sock) => sock.sent.map(s => s.content.text || s.content.caption |
   await bot.handle(sock, rec, msg('.menu'));
   const frames = sock.sent.filter(s => (s.content.text || '').includes('▱') || (s.content.text || '').includes('▰'));
   assert.strictEqual(frames.length, 5, 'loading frames: ' + frames.length);
-  assert(sock.sent.some(s => s.content.image && (s.content.caption || '').includes('ALL COMMANDS') || (s.content.caption || '').includes('𝗔𝗟𝗟')), 'menu image caption');
+  assert(sock.sent.some(s => Buffer.isBuffer(s.content.image) && (s.content.caption || '').includes('𝗔𝗟𝗟')), 'menu banner buffer + caption');
   assert(texts(sock).includes('.allmenu') && texts(sock).includes('.groupmenu'), 'menu categories');
   assert(!texts(sock).includes('More commands loading'), 'old minimal menu gone');
 
@@ -139,6 +139,12 @@ const texts = (sock) => sock.sent.map(s => s.content.text || s.content.caption |
   vvOther.message = { extendedTextMessage: { text: '.vv', contextInfo: { participant: '923009999999@s.whatsapp.net', stanzaId: 'x1', quotedMessage: { viewOnceMessageV2: { message: { imageMessage: { mimetype: 'image/jpeg' } } } } } } };
   await bot.handle(sock, rec, vvOther);
   assert(texts(sock).includes('privacy bypass nahi'), 'vv other refused: ' + texts(sock));
+  // .vv own view-once in DM (no participant in contextInfo) must NOT be refused
+  sock = mockSock();
+  const vvOwn = msg('.vv', '923009999999@s.whatsapp.net');
+  vvOwn.message = { extendedTextMessage: { text: '.vv', contextInfo: { stanzaId: 'x2', quotedMessage: { viewOnceMessageV2: { message: { imageMessage: { mimetype: 'image/jpeg' } } } } } } };
+  await bot.handle(sock, rec, vvOwn);
+  assert(!texts(sock).includes('privacy bypass nahi'), 'vv own DM not refused: ' + texts(sock));
 
   // route audit: every recognised command must not reply Unknown
   const realFetch = global.fetch;
