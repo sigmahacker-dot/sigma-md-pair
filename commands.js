@@ -22,8 +22,8 @@ let sharp = null;
 try { sharp = require('sharp'); } catch { /* image effects report unavailable */ }
 
 const BANNER = 'https://files.catbox.moe/2c4kji.png';
-const CHANNEL = 'https://whatsapp.com/channel/0029VbBrZXf9mrGWAaYxRY0f';
-const VERSION = '5.0';
+const CHANNEL = 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I';
+const VERSION = '5.1';
 
 /* ---------------- command registry (menu source of truth) ---------------- */
 const CATEGORIES = {
@@ -76,7 +76,7 @@ const EXTRA_CATEGORIES = {
   '🤖 AI': ["aivideo", "animagen", "animateimage", "art", "clearchatbot", "dream", "gen3", "genimage", "groq", "haiper", "heart", "image", "img", "img2video", "lumalabs", "mistral", "playground", "prog", "programming", "runway", "scsearch", "sdxl", "searchimage", "sora", "sora2", "soraai", "sorav2", "teximage", "teximg", "txt2img", "veo3", "warm", "warmgpt", "wordchain", "zoomsearch"],
   '⬇️ DOWNLOAD': ["apkdl", "capcut", "capcutdl", "facebook", "fb", "fbdl", "gdrive", "ig", "igdl", "imdb", "insta", "lightning", "mf", "pin", "randomfact", "spotifydl", "stg", "telegram", "tg", "threads", "threadsdl", "ttdl", "tweet", "tweetgen", "twitter", "wp", "x", "xshutdown", "xtweet", "ytaudio", "ytvideo"],
   '🛠️ TOOL': ["advancedglow", "antibadword", "antibill", "antibot", "antidelete-on", "antideletedm", "antihijack", "antispam", "antistatus", "autoonline", "autoreacts", "autorecord", "autorecording", "autoreply", "autostatus", "bitly", "calculate", "contact", "convert", "createqoute", "del", "deleteall", "delown", "delpremium", "enhance", "freecreate", "getstatus", "ghstalk", "githubstalk", "giveaccess", "giveup", "left", "makeq", "nobg", "obf", "obfuscate", "ocr", "pastebin", "poststatus", "remind", "remini", "removebg", "removeprotect", "resetlinkgc", "sandsummer", "say", "scary", "search", "setowner", "shortlink", "soundcloudsearch", "ss", "summerbeach", "surrender", "tech", "technology", "tourl", "trans", "tt", "twdl", "upscale", "weather2", "weatherinfo", "wikipedia", "youtube"],
-  '🎉 FUN': ["anger", "checkstatus", "confused", "cool", "dadkjoke", "dogcheck", "endwcg", "fat", "gaycheck", "goodword", "greatcheckcase", "gun", "jadu", "magic", "quotemake", "quotes", "respect", "rockpaperscissors", "sad", "setmood", "shy", "smeme", "tareef", "thumbsup", "ttt", "ttts", "uncleancheck", "worm"],
+  '🎉 FUN': ["anger", "gali", "checkstatus", "confused", "cool", "dadkjoke", "dogcheck", "endwcg", "fat", "gaycheck", "goodword", "greatcheckcase", "gun", "jadu", "magic", "quotemake", "quotes", "respect", "rockpaperscissors", "sad", "setmood", "shy", "smeme", "tareef", "thumbsup", "ttt", "ttts", "uncleancheck", "worm"],
   '🕌 ISLAMIC': ["imamali", "islamic"],
   '🎌 ANIME': ["akiyama", "ana", "animebite", "animeblush", "animebonk", "animebully", "animecringe", "animedance", "animeglomp", "animehappy", "animehighfive", "animeinfo", "animekill", "animelick", "animepoke", "animesearch", "animesmile", "animesmug", "animewave", "animewink", "animeyeet", "ayuzawa", "boruto", "cewek", "chiho", "cosplay", "deidara", "doraemon", "elaina", "erza", "exo", "gremory", "hestia", "husbu", "inori", "isuzu", "itori", "jennie", "jennie1", "jisoo", "kaga", "kagura", "kaori", "keneki", "kill", "kotori", "kurumi", "laugh", "maid-pic", "miku", "minato", "mlnime", "neko2", "nekonime", "onepiece", "rize", "ryujin", "sagiri", "shota", "svt", "tsunade", "yotsuba", "yuki", "yuki1", "yumeko"],
   '🖼️ IMAGE': ["antidelete-off", "bass", "blown", "bts", "china", "chinese", "couple", "deep", "dehaze", "effectclouds", "fast", "ff", "fix", "flipcoin", "flowers", "furbrat", "gamewall", "gamewallpaper", "gaming", "hdr", "hijab", "indonesia", "indonesian", "jail", "japan", "japanese", "korea", "korean", "lighteffects", "malaysia", "malaysian", "mobilelegends", "moon", "mountains", "nightcore", "phonewallpaper", "pubg", "pubgwall", "recolor", "robot", "rose", "rosee", "savestatus", "slow", "smooth", "space", "spacewall", "squirrel", "star", "swm", "take", "takefull", "thai", "thailand", "vietnam", "vietnamese", "vv", "wallhp", "wallml", "wallmlnime", "xrestart"],
@@ -89,7 +89,7 @@ const ALL_COMMANDS = [...new Set([...Object.values(CATEGORIES).flat(), ...Object
 let COMMAND_COUNT = ALL_COMMANDS.length;
 
 /* Recognised originals we deliberately do not run. */
-const BLOCKED = new Set(['bug', 'bugmenu', 'ban', 'ccgen', 'siminfo', 'cnicinfo', 'numbers', 'igstalk', 'instastalk', 'ttstalk', 'tiktokstalk', 'tgstalk', 'telegramstalk', 'twitterstalk', 'xstalk', 'ipstalk', 'iplookup', 'wastalk', 'ffstalk', 'stalk', 'spam', 'smsbomb', 'callbomb', 'crash', 'freeze', 'lag', 'locspam', 'vcardspam', 'buttonspam', 'pollspam', 'contactspam', 'nuke', 'kickall', 'kickadmin', 'earrape', 'loli', 'milf', 'cecan', 'tempmail', 'fakeinfo', 'binlookup', 'portscan', 'gali', 'report', 'bcall', 'clone', 'ipinfo', 'lookup', 'telegramchannelstalk', 'telegramgroupstalk', 'telegramuserstalk', 'tgchannelstalk', 'tggroupstalk', 'tiktokstalk2', 'ttstalk2', 'chrreacts', 'react-ch', 'freact', 'fakereact', 'sigma-visibale', 'chreact', 'channelreact', 'reactch', 'xgroup', 'sigma-invis', 'sigma-bulldozer', 'sigma-ios', 'sigma-delay', 'sigma-andro', 'sigma-blank']);
+const BLOCKED = new Set(['bug', 'bugmenu', 'ban', 'ccgen', 'siminfo', 'cnicinfo', 'numbers', 'igstalk', 'instastalk', 'ttstalk', 'tiktokstalk', 'tgstalk', 'telegramstalk', 'twitterstalk', 'xstalk', 'ipstalk', 'iplookup', 'wastalk', 'ffstalk', 'stalk', 'spam', 'smsbomb', 'callbomb', 'crash', 'freeze', 'lag', 'locspam', 'vcardspam', 'buttonspam', 'pollspam', 'contactspam', 'nuke', 'kickall', 'kickadmin', 'earrape', 'loli', 'milf', 'cecan', 'tempmail', 'fakeinfo', 'binlookup', 'portscan', 'report', 'bcall', 'clone', 'ipinfo', 'lookup', 'telegramchannelstalk', 'telegramgroupstalk', 'telegramuserstalk', 'tgchannelstalk', 'tggroupstalk', 'tiktokstalk2', 'ttstalk2', 'chrreacts', 'react-ch', 'freact', 'fakereact', 'sigma-visibale', 'chreact', 'channelreact', 'reactch', 'xgroup', 'sigma-invis', 'sigma-bulldozer', 'sigma-ios', 'sigma-delay', 'sigma-andro', 'sigma-blank']);
 const UNAVAILABLE = {
   sora: 'Sora video API', sora2: 'Sora video API', veo3: 'Veo video API', img2video: 'image-to-video API',
   animateimage: 'image animation API', removebg: 'background-removal API', nobg: 'background-removal API',
@@ -246,9 +246,9 @@ async function loadingAnimation(sock, jid) {
   try {
     const sent = await sock.sendMessage(jid, { text: LOADING_FRAMES[0] });
     for (let i = 1; i < LOADING_FRAMES.length; i++) {
-      await sleep(Number(process.env.SIGMA_LOADING_DELAY_MS ?? 400));
+      await sleep(Number(process.env.SIGMA_LOADING_DELAY_MS ?? 180));
       try { await sock.sendMessage(jid, { text: LOADING_FRAMES[i], edit: sent.key }); }
-      catch { await sock.sendMessage(jid, { text: LOADING_FRAMES[i] }); }
+      catch { /* edit failed: do not spam extra messages (lag fix) */ }
     }
   } catch { /* animation is cosmetic */ }
 }
@@ -291,7 +291,7 @@ async function downloadQuoted(m) {
   const ctx = contextInfo(m);
   const q = ctx.quotedMessage;
   if (!q) return null;
-  const inner = q.ephemeralMessage?.message || q.viewOnceMessage?.message || q;
+  const inner = q.ephemeralMessage?.message || q.viewOnceMessage?.message || q.viewOnceMessageV2?.message || q.viewOnceMessageV2Extension?.message || q;
   const types = [['imageMessage', 'image'], ['videoMessage', 'video'], ['audioMessage', 'audio'], ['stickerMessage', 'sticker'], ['documentMessage', 'document']];
   for (const [key, type] of types) {
     if (inner[key]) {
@@ -429,10 +429,11 @@ function createHandler({ sessionRoot, getStats }) {
     const argList = argParts;
 
     if (settings.mode === 'private' && !isOwner) return;
-    /* Original loading animation on EVERY command (start/menu/any cmd) —
-       owner order: ye animation lazmi hai, hatani nahi. */
-    await loadingAnimation(sock, jid);
     if (ALIASES[cmd]) cmd = ALIASES[cmd];
+    /* Lag fix: loading animation only on menus + heavy commands, not
+       every command (5 edits per cmd was slowing WhatsApp/phone). */
+    const HEAVY = new Set(['ai','gpt','gemini','imagine','flux','song','play','video','ytmp3','ytmp4','tiktok','sticker','logo','neon','glitch','gold','wallpaper','anime','waifu','quran','speedtest','ssweb','screenshot','hack']);
+    if (MENU_ALIASES[cmd] !== undefined || HEAVY.has(cmd)) await loadingAnimation(sock, jid);
     if (BLOCKED.has(cmd)) return reply('🚫 *SIGMA MD*\nThat command is disabled in this bot (bug/spam/privacy protection). Send *' + prefix + 'menu* for real commands.');
     if (UNAVAILABLE[cmd]) return reply(`⚠️ *${cmd}* needs a ${UNAVAILABLE[cmd]} which is not connected right now. No fake result — try *${prefix}menu* for working commands.`);
 
@@ -680,6 +681,11 @@ function createHandler({ sessionRoot, getStats }) {
           if (!args) return reply(`Usage: ${prefix}obfuscate <code/text>`);
           const enc = Buffer.from(args, 'utf8').toString('base64');
           return reply('🌀 *Obfuscated*\n```js\neval(Buffer.from("' + enc + '","base64").toString())\n```');
+        }
+        case 'gali': {
+          const who = args.trim() || 'bhai';
+          const lines = ['😎 ' + who + ', attitude SIGMA level ka hai, gali se kaam nahi chalega 🔥','💀 ' + who + ' ko SIGMA ne roast kar diya, ab chup rehna hi behtar hai 😏','⚡ ' + who + ', pehle level lao phir SIGMA se baat karo 👑'];
+          return reply('💀 *SIGMA MD*\n' + pick(lines));
         }
         case 'vv': {
           /* View-once recovery for the owner's OWN media only. Someone

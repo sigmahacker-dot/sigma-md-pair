@@ -60,10 +60,10 @@ const texts = (sock) => sock.sent.map(s => s.content.text || s.content.caption |
   await bot.handle(sock, rec, msg('.groupmenu'));
   assert(texts(sock).includes('.tagall') && texts(sock).includes('.antilink'), 'groupmenu');
 
-  // ping: loading animation on EVERY command + ping edit animation
+  // ping: NO loading animation (lag fix) + ping edit animation
   sock = mockSock();
   await bot.handle(sock, rec, msg('.ping'));
-  assert.strictEqual(sock.sent.filter(s => (s.content.text || '').includes('▰')).length, 4, 'ping loading frames');
+  assert.strictEqual(sock.sent.filter(s => (s.content.text || '').includes('▰')).length, 0, 'ping must not run loading animation');
   assert(sock.sent.some(s => s.content.edit), 'ping edit');
   assert(texts(sock).includes('Response Speed'), 'ping speed');
   sock = mockSock();
@@ -80,6 +80,10 @@ const texts = (sock) => sock.sent.map(s => s.content.text || s.content.caption |
   sock = mockSock();
   await bot.handle(sock, rec, msg('.truth'));
   assert(texts(sock).includes('Truth'), 'truth');
+
+  sock = mockSock();
+  await bot.handle(sock, rec, msg('.gali hamza'));
+  assert(!texts(sock).includes('disabled') && texts(sock).includes('hamza'), 'gali works: ' + texts(sock));
 
   // blocked harmful + unknown
   sock = mockSock();
