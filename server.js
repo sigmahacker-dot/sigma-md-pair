@@ -1,0 +1,222 @@
+/**
+ * SIGMA MD — Pairing Terminal + bot core
+ * Stable pairing design (fixes "code expire jaldi" scene):
+ *  - ONE socket per number. Re-requesting returns the SAME live code,
+ *    never spawns a competing socket (competing sockets = 440 conflict
+ *    = previous code instantly invalid).
+ *  - Code is requested only after the WhatsApp socket is actually
+ *    connecting/open, not on a blind timer.
+ *  - WhatsApp pairing codes are short-lived by design. Before the code
+ *    dies, a FRESH code is requested on the SAME socket and pushed to
+ *    the page automatically, so the user always sees a valid code.
+ *  - 515 restart-required reconnects with the same auth state.
+ *  - Session is deleted ONLY on real logout / bad session, never on
+ *    a transient close.
+ */
+const express = require('express');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const pino = require('pino');
+const { Server } = require('socket.io');
+const {
+  default: makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason,
+  fetchLatestBaileysVersion,
+  Browsers,
+} = require('@whiskeysockets/baileys');
+
+const PORT = process.env.PORT || 8080;
+const SESSION_ROOT = process.env.SESSION_DIR || path.join(__dirname, 'sessions');
+const CODE_TTL_MS = 150000;        // refresh code before WhatsApp kills it
+const PAIR_WINDOW_MS = 15 * 60000; // keep refreshing while user is on page
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { cors: { origin: '*' } });
+
+app.use(express.json());
+app.use(express.static(path.join(__dirname, 'public')));
+app.get('/pair', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
+app.get('/health', (req, res) => res.json({ ok: true, service: 'SIGMA MD', uptime: process.uptime() | 0, linked: [...sessions.values()].filter(s => s.connected).length }));
+app.get('/api/servers', (req, res) => res.json({
+  servers: [{ name: 'SIGMA-CORE-01', region: process.env.RAILWAY_REGION || 'EU West', status: 'live', linked: [...sessions.values()].filter(s => s.connected).length, pairing: [...sessions.values()].filter(s => !s.connected && s.code).length }]
+}));
+
+/** number -> session record */
+const sessions = new Map();
+const ipHits = new Map();
+
+function cleanNumber(raw) {
+  let n = String(raw || '').replace(/\D/g, '');
+  if (n.startsWith('00')) n = n.slice(2);
+  return n;
+}
+function validNumber(n) { return /^[1-9]\d{9,14}$/.test(n); }
+function fmtCode(c) { return String(c).replace(/[^A-Za-z0-9]/g, '').toUpperCase().match(/.{1,4}/g).join('-'); }
+
+function emitTo(rec, event, data) {
+  for (const id of rec.watchers) io.to(id).emit(event, data);
+}
+function log(rec, line) { emitTo(rec, 'pair-log', { line, at: Date.now() }); }
+
+async function requestFreshCode(rec) {
+  if (rec.connected || rec.registered) return;
+  const raw = await rec.sock.requestPairingCode(rec.number, 'SIGMAMD1');
+  rec.code = fmtCode(raw);
+  rec.codeAt = Date.now();
+  log(rec, 'pair code issued :: ' + rec.code);
+  emitTo(rec, 'pairing-code', { code: rec.code, expiresIn: CODE_TTL_MS / 1000, number: rec.number });
+  clearTimeout(rec.refreshTimer);
+  rec.refreshTimer = setTimeout(async () => {
+    if (rec.connected || rec.registered) return;
+    if (Date.now() - rec.startedAt > PAIR_WINDOW_MS) {
+      emitTo(rec, 'pair-error', 'Pairing window closed. Request a new code.');
+      return stopSession(rec, false);
+    }
+    try { log(rec, 'code refreshing :: same socket, no disconnect'); await requestFreshCode(rec); }
+    catch (e) { log(rec, 'refresh failed :: ' + e.message); }
+  }, CODE_TTL_MS);
+}
+
+function stopSession(rec, wipe) {
+  clearTimeout(rec.refreshTimer);
+  try { rec.sock?.end(undefined); } catch {}
+  try { rec.sock?.ws?.close(); } catch {}
+  if (wipe) fs.rmSync(path.join(SESSION_ROOT, rec.number), { recursive: true, force: true });
+  sessions.delete(rec.number);
+}
+
+async function startSession(number) {
+  const existing = sessions.get(number);
+  if (existing && !existing.dead) return existing; // same socket, same code
+  fs.mkdirSync(path.join(SESSION_ROOT, number), { recursive: true });
+  const { state, saveCreds } = await useMultiFileAuthState(path.join(SESSION_ROOT, number));
+  const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: undefined }));
+  const rec = {
+    number, watchers: new Set(), code: null, codeAt: 0, connected: false,
+    registered: !!state.creds.registered, startedAt: Date.now(), retries: 0, dead: false,
+  };
+  sessions.set(number, rec);
+
+  const sock = makeWASocket({
+    version,
+    auth: state,
+    logger: pino({ level: 'silent' }),
+    printQRInTerminal: false,
+    browser: Browsers.ubuntu('Chrome'),
+    connectTimeoutMs: 60000,
+    defaultQueryTimeoutMs: 60000,
+    keepAliveIntervalMs: 25000,
+    markOnlineOnConnect: false,
+    syncFullHistory: false,
+  });
+  rec.sock = sock;
+  sock.ev.on('creds.update', saveCreds);
+
+  let codeRequested = false;
+  sock.ev.on('connection.update', async (u) => {
+    const { connection, lastDisconnect } = u;
+    if ((connection === 'connecting' || u.qr) && !rec.registered && !codeRequested) {
+      codeRequested = true;
+      // small settle delay so the pairing channel is ready
+      setTimeout(() => requestFreshCode(rec).catch(e => {
+        codeRequested = false;
+        emitTo(rec, 'pair-error', 'Could not issue code: ' + e.message + ' — tap again.');
+      }), 2500);
+    }
+    if (connection === 'open') {
+      rec.connected = true; rec.registered = true; rec.retries = 0;
+      clearTimeout(rec.refreshTimer);
+      log(rec, 'linked :: SIGMA MD online on +' + number);
+      emitTo(rec, 'connection-status', { connected: true, number });
+      try {
+        await sock.sendMessage(number + '@s.whatsapp.net', {
+          text: '⚡ *SIGMA MD CONNECTED*\n\nBot is live on your number.\nSend *.menu* to see commands.\n\n_Attitude mode: ON_ 😎'
+        });
+      } catch {}
+    }
+    if (connection === 'close') {
+      const code = lastDisconnect?.error?.output?.statusCode;
+      rec.connected = false;
+      log(rec, 'socket closed :: reason ' + code);
+      if (code === DisconnectReason.loggedOut || code === DisconnectReason.badSession || code === 405) {
+        emitTo(rec, 'pair-error', 'Session logged out by WhatsApp. Request a fresh code.');
+        return stopSession(rec, true);
+      }
+      // 515 restart / 440 conflict / transient: reconnect SAME auth, keep code flow alive
+      rec.dead = true;
+      const watchers = rec.watchers;
+      sessions.delete(number);
+      if (rec.retries < 20 && Date.now() - rec.startedAt < PAIR_WINDOW_MS + 3600000) {
+        setTimeout(async () => {
+          const next = await startSession(number).catch(() => null);
+          if (next) { next.watchers = watchers; next.retries = rec.retries + 1; next.startedAt = rec.startedAt; }
+        }, code === 440 ? 8000 : 3000);
+      }
+    }
+  });
+
+  sock.ev.on('messages.upsert', async ({ messages, type }) => {
+    if (type !== 'notify') return;
+    for (const m of messages) {
+      const jid = m.key?.remoteJid;
+      if (!jid || jid === 'status@broadcast' || !m.message) continue;
+      const text = (m.message.conversation || m.message.extendedTextMessage?.text || '').trim();
+      const cmd = text.toLowerCase();
+      const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: m }).catch(() => {});
+      if (cmd === '.ping') reply('🏓 *Pong!* SIGMA MD alive ⚡');
+      else if (cmd === '.alive') reply('😎 *SIGMA MD is alive*\nAttitude level: maximum 🔥');
+      else if (cmd === '.menu') reply('⚡ *SIGMA MD MENU*\n\n.ping — check speed\n.alive — bot status\n.menu — this menu\n.owner — owner info\n\n_More commands loading…_');
+      else if (cmd === '.owner') reply('👑 *Owner:* Yawar Rawi\n⚡ SIGMA MD');
+    }
+  });
+
+  return rec;
+}
+
+// restore linked sessions on boot
+async function restore() {
+  if (!fs.existsSync(SESSION_ROOT)) return;
+  for (const name of fs.readdirSync(SESSION_ROOT)) {
+    if (/^\d{10,15}$/.test(name) && fs.existsSync(path.join(SESSION_ROOT, name, 'creds.json'))) {
+      console.log('restoring session', name);
+      startSession(name).catch(e => console.log('restore failed', name, e.message));
+      await new Promise(r => setTimeout(r, 2000));
+    }
+  }
+}
+
+io.on('connection', (socket) => {
+  socket.on('pair-request', async (data) => {
+    const number = cleanNumber(data?.number);
+    if (!validNumber(number)) return socket.emit('pair-error', 'Enter a valid number with country code, no + or spaces. Example: 923001234567');
+    const ip = socket.handshake.address;
+    const now = Date.now();
+    const hits = (ipHits.get(ip) || []).filter(t => now - t < 600000);
+    if (hits.length >= 12) return socket.emit('pair-error', 'Too many attempts. Wait a few minutes.');
+    hits.push(now); ipHits.set(ip, hits);
+
+    socket.emit('pair-log', { line: 'target locked :: +' + number, at: now });
+    try {
+      const rec = await startSession(number);
+      rec.watchers.add(socket.id);
+      socket.data.number = number;
+      if (rec.connected) return socket.emit('connection-status', { connected: true, number });
+      if (rec.code && now - rec.codeAt < CODE_TTL_MS) {
+        // same live code — do NOT generate a new one
+        socket.emit('pair-log', { line: 'existing live code re-sent :: no new socket', at: now });
+        return socket.emit('pairing-code', { code: rec.code, expiresIn: Math.round((CODE_TTL_MS - (now - rec.codeAt)) / 1000), number });
+      }
+      socket.emit('pair-log', { line: 'handshake with WhatsApp servers…', at: now });
+    } catch (e) {
+      socket.emit('pair-error', 'Server busy: ' + e.message);
+    }
+  });
+  socket.on('disconnect', () => {
+    const rec = sessions.get(socket.data.number);
+    if (rec) rec.watchers.delete(socket.id);
+  });
+});
+
+server.listen(PORT, () => { console.log('SIGMA MD pair terminal on :' + PORT); restore(); });
