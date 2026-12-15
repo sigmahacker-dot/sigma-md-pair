@@ -76,6 +76,9 @@ function log(rec, line) { emitTo(rec, 'pair-log', { line, at: Date.now() }); }
 
 async function requestFreshCode(rec) {
   if (rec.connected || rec.registered) return;
+  /* Fresh pairing in progress: welcome is owed in self-chat once the
+     link is stable. Flag survives the 515 restart-reconnect. */
+  try { fs.writeFileSync(path.join(SESSION_ROOT, rec.number, '.pending-welcome'), '1'); } catch {}
   const raw = await rec.sock.requestPairingCode(rec.number, 'SIGMAMD1');
   rec.code = fmtCode(raw);
   rec.codeAt = Date.now();
@@ -126,6 +129,14 @@ async function startSession(number) {
     keepAliveIntervalMs: 25000,
     markOnlineOnConnect: false,
     syncFullHistory: false,
+    /* Lag fix: never pull chat history / init queries onto the phone's
+       linked-device sync — that history flood is what made WhatsApp
+       and the phone lag right after pairing. */
+    shouldSyncHistoryMessage: () => false,
+    fireInitQueries: false,
+    generateHighQualityLinkPreview: false,
+    getMessage: async () => undefined,
+    maxMsgRetryCount: 2,
   });
   rec.sock = sock;
   sock.ev.on('creds.update', saveCreds);
@@ -146,13 +157,38 @@ async function startSession(number) {
       clearTimeout(rec.refreshTimer);
       log(rec, 'linked :: SIGMA MD online on +' + number);
       emitTo(rec, 'connection-status', { connected: true, number });
-      autoFollowChannels(sock, rec, SESSION_ROOT).then(r => log(rec, 'auto-follow channels: ' + r.map(x => x.code + '=' + (x.ok ? 'ok' : x.error)).join(', '))).catch(() => {});
-      try {
-        await loadingAnimation(sock, number + '@s.whatsapp.net');
-        await sock.sendMessage(number + '@s.whatsapp.net', {
-          text: `╭━━〔 ☠️ 𓆩 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧 𓆪 ☠️ 〕━━┈⊷\n┃✮│ ✅ *CONNECTED*\n┃✮│ 📊 Commands: *${COMMAND_COUNT}*\n┃✮│ ⚡ Send *.menu* — full menu + animation\n┃✮│ 📜 Send *.allmenu* — saari commands\n┃✮│ 😎 Attitude mode: ON\n╰━━━━━━━━━━━━━━┈⊷`
-        });
-      } catch {}
+      /* Welcome ONLY after a fresh pair (flag set when code issued),
+         never on every restore/reconnect (that spammed + lagged).
+         Wait for the socket to settle past the 515 restart, send to
+         the real self JID, retry — old code fired instantly on the
+         pre-restart socket and the message died with it. */
+      const welcomeFlag = path.join(SESSION_ROOT, number, '.pending-welcome');
+      if (fs.existsSync(welcomeFlag)) {
+        setTimeout(async () => {
+          if (!rec.connected) return; // 515 restart pending; flag stays, next open sends it
+          const selfJid = (sock.user?.id || number + '@s.whatsapp.net').split(':')[0] + '@s.whatsapp.net';
+          for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+              await loadingAnimation(sock, selfJid);
+              await sock.sendMessage(selfJid, {
+                text: `╭━━〔 ☠️ 𓆩 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧 𓆪 ☠️ 〕━━┈⊷\n┃✮│ ✅ *CONNECTED*\n┃✮│ 📊 Commands: *${COMMAND_COUNT}*\n┃✮│ ⚡ Send *.menu* — full menu + animation\n┃✮│ 📜 Send *.allmenu* — saari commands\n┃✮│ 😎 Attitude mode: ON\n╰━━━━━━━━━━━━━━┈⊷`
+              });
+              fs.rmSync(welcomeFlag, { force: true });
+              log(rec, 'welcome sent :: self-chat');
+              break;
+            } catch (e) {
+              log(rec, 'welcome attempt ' + (attempt + 1) + ' failed :: ' + e.message);
+              await new Promise(r => setTimeout(r, 4000));
+            }
+          }
+        }, 4000);
+      }
+      /* Channel auto-follow delayed + once-only (see commands.js):
+         running it on every reconnect added queries right at pair time. */
+      setTimeout(() => {
+        if (!rec.connected) return;
+        autoFollowChannels(sock, rec, SESSION_ROOT).then(r => { if (r.length) log(rec, 'auto-follow channels: ' + r.map(x => x.code + '=' + (x.ok ? 'ok' : x.error)).join(', ')); }).catch(() => {});
+      }, 8000);
     }
     if (connection === 'close') {
       const code = lastDisconnect?.error?.output?.statusCode;
