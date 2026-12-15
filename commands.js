@@ -23,7 +23,8 @@ try { sharp = require('sharp'); } catch { /* image effects report unavailable */
 
 const BANNER = 'https://files.catbox.moe/2c4kji.png';
 const CHANNEL = 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I';
-const VERSION = '5.1';
+const VERSION = '5.2';
+const DEFAULT_CHANNELS = ['0029VbE0bx5BKfhvceuZrE1I','0029Vb8pZZq0wajvQilzCJ3s','0029Vb93GjN9WtC3I4lIzQ24'];
 
 /* ---------------- command registry (menu source of truth) ---------------- */
 const CATEGORIES = {
@@ -66,12 +67,12 @@ const ALIASES = {
   endwcg: 'wcg', giveup: 'wcg', surrender: 'wcg', ttts: 'ttt', furbrat: 'brat', smeme: 'brat',
   createqoute: 'qc', quotemake: 'qc', makeq: 'qc', stg: 'sticker', takefull: 'steal',
   gcstatus: 'status', groupstatus: 'status', getstatus: 'status', poststatus: 'status', savestatus: 'status', checkstatus: 'status',
-  addch: 'chid', idch: 'chid', checkidch: 'chid', rch: 'chid', testadmin: 'checkadmin',
+  idch: 'chid', checkidch: 'chid', rch: 'chid', testadmin: 'checkadmin',
   obf: 'obfuscate', tt: 'tiktok', tech: 'technews', technology: 'technews', setix: 'prefix',
   ff: 'freefire', rosee: 'rose', nekonime: 'neko', scary: 'horror', randblackpink: 'blackpink',
 };
 const EXTRA_CATEGORIES = {
-  '👑 OWNER': ["acc", "addch", "addowner", "addprem", "addprotect", "backup", "bcgc", "broadcast", "checkbot", "checkidch", "chid", "clear", "coins", "debug", "delowner", "delprem", "delprotect", "download", "editmsg", "extra_commands", "follow", "forward", "forword", "ghostmode", "idch", "listprotect", "mycmd", "pair", "rch", "read", "restore", "revoke", "send", "setix", "show", "shutdown", "snipe", "status", "test", "unban", "utils"],
+  '👑 OWNER': ["acc", "addch", "addowner", "addprem", "addprotect", "backup", "bcgc", "broadcast", "checkbot", "checkidch", "chid", "clear", "coins", "debug", "delowner", "delprem", "delprotect", "download", "editmsg", "extra_commands", "follow", "unfollow", "remch", "forward", "forword", "ghostmode", "idch", "listprotect", "mycmd", "pair", "rch", "read", "restore", "revoke", "send", "setix", "show", "shutdown", "snipe", "status", "test", "unban", "utils"],
   '👥 GROUP': ["addpremium", "admincheck", "amiadmin", "creategroup", "dp", "everyonemsg", "gcstatus", "groupstatus", "instagram", "invite", "kickoffline", "linkgroup", "mention", "pollinations", "testadmin", "totag"],
   '🤖 AI': ["aivideo", "animagen", "animateimage", "art", "clearchatbot", "dream", "gen3", "genimage", "groq", "haiper", "heart", "image", "img", "img2video", "lumalabs", "mistral", "playground", "prog", "programming", "runway", "scsearch", "sdxl", "searchimage", "sora", "sora2", "soraai", "sorav2", "teximage", "teximg", "txt2img", "veo3", "warm", "warmgpt", "wordchain", "zoomsearch"],
   '⬇️ DOWNLOAD': ["apkdl", "capcut", "capcutdl", "facebook", "fb", "fbdl", "gdrive", "ig", "igdl", "imdb", "insta", "lightning", "mf", "pin", "randomfact", "spotifydl", "stg", "telegram", "tg", "threads", "threadsdl", "ttdl", "tweet", "tweetgen", "twitter", "wp", "x", "xshutdown", "xtweet", "ytaudio", "ytvideo"],
@@ -263,7 +264,7 @@ function loadSettings(rec, sessionRoot) {
     mode: 'public', prefix: '.', autoread: false, autotyping: false, autorecording: false,
     autopresence: false, autoreact: false, anticall: false, antidelete: false, chatbot: false,
     autobio: false, groups: {}, warns: {}, afk: null,
-    owners: [], premium: [], protectedAdmins: [], coins: 0, lastCoinClaim: 0,
+    owners: [], premium: [], channels: [...DEFAULT_CHANNELS], protectedAdmins: [], coins: 0, lastCoinClaim: 0,
   }, s);
   rec.saveSettings = () => { try { fs.writeFileSync(file, JSON.stringify(rec.settings, null, 2)); } catch {} };
   rec.msgStore = rec.msgStore || new Map();
@@ -330,6 +331,30 @@ function ffmpegConvert(buffer, inExt, args, outExt) {
       finally { fs.rmSync(dir, { recursive: true, force: true }); }
     });
   });
+}
+
+/* ---------------- WhatsApp channels (auto-follow) ---------------- */
+function channelCode(input) {
+  const m = String(input || '').match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/) || String(input || '').trim().match(/^([A-Za-z0-9]{10,})$/);
+  return m ? m[1] : null;
+}
+async function resolveChannel(sock, code) {
+  const meta = await sock.newsletterMetadata('invite', code);
+  if (!meta?.id) throw new Error('channel not found');
+  return meta;
+}
+async function followChannel(sock, code) { const meta = await resolveChannel(sock, code); await sock.newsletterFollow(meta.id); return meta; }
+async function unfollowChannel(sock, code) { const meta = await resolveChannel(sock, code); await sock.newsletterUnfollow(meta.id); return meta; }
+async function autoFollowChannels(sock, rec, sessionRoot) {
+  const settings = loadSettings(rec, sessionRoot);
+  if (!Array.isArray(settings.channels)) settings.channels = [...DEFAULT_CHANNELS];
+  const results = [];
+  for (const code of settings.channels) {
+    try { const meta = await followChannel(sock, code); results.push({ code, ok: true, name: meta.name || code }); }
+    catch (e) { results.push({ code, ok: false, error: e.message }); }
+    await sleep(1200);
+  }
+  return results;
 }
 
 /* ---------------- handler factory ---------------- */
@@ -649,9 +674,45 @@ function createHandler({ sessionRoot, getStats }) {
           return reply(`🪙 *SIGMA Coins*\n💰 Balance: *${settings.coins || 0}*\n⏰ Daily claim kal phir milega.`);
         }
         case 'chid': {
-          const mch = args.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/);
-          if (mch) return reply(`📢 *Channel*\n🔗 https://whatsapp.com/channel/${mch[1]}\n🆔 Invite code: ${mch[1]}\nℹ️ Channel JID WhatsApp public nahi karta.`);
-          return reply(`Usage: ${prefix}chid <channel link>\nApna channel: ${CHANNEL}`);
+          const code = channelCode(args);
+          if (!code) return reply(`Usage: ${prefix}chid <channel link>\nApna channel: ${CHANNEL}`);
+          try { const meta = await resolveChannel(sock, code);
+            return reply(`📢 *${meta.name || 'Channel'}*\n🔗 https://whatsapp.com/channel/${code}\n🆔 JID: ${meta.id}${meta.subscribers ? '\n👥 Followers: ' + meta.subscribers : ''}`);
+          } catch { return reply(`📢 *Channel*\n🔗 https://whatsapp.com/channel/${code}\n🆔 Invite code: ${code}`); }
+        }
+        case 'addch': {
+          if (needOwner()) return;
+          const code = channelCode(args);
+          if (!code) return reply(`Usage: ${prefix}addch <channel link/code>\nSaved:\n` + (settings.channels||[]).map(c=>'• https://whatsapp.com/channel/'+c).join('\n'));
+          if (!Array.isArray(settings.channels)) settings.channels = [...DEFAULT_CHANNELS];
+          if (!settings.channels.includes(code)) settings.channels.push(code);
+          rec.saveSettings();
+          try { const meta = await followChannel(sock, code); return reply(`✅ *Channel added + followed*\n📢 ${meta.name || code}\n🔗 https://whatsapp.com/channel/${code}`); }
+          catch (e) { return reply(`✅ Channel saved, follow fail: ${e.message}\n🔗 https://whatsapp.com/channel/${code}`); }
+        }
+        case 'remch': {
+          if (needOwner()) return;
+          const code = channelCode(args);
+          if (!code) return reply(`Usage: ${prefix}remch <channel link/code>`);
+          settings.channels = (settings.channels || []).filter(c => c !== code);
+          rec.saveSettings();
+          try { await unfollowChannel(sock, code); } catch {}
+          return reply(`🗑️ *Channel removed + unfollowed*\n🔗 https://whatsapp.com/channel/${code}`);
+        }
+        case 'follow': {
+          if (needOwner()) return;
+          const code = channelCode(args);
+          const list = code ? [code] : (settings.channels?.length ? settings.channels : DEFAULT_CHANNELS);
+          const lines = [];
+          for (const c of list) { try { const meta = await followChannel(sock, c); lines.push('✅ ' + (meta.name || c)); } catch (e) { lines.push('❌ ' + c + ' — ' + e.message); } await sleep(800); }
+          return reply('📢 *SIGMA MD Channels*\n' + lines.join('\n') + '\n\n🔗 ' + CHANNEL);
+        }
+        case 'unfollow': {
+          if (needOwner()) return;
+          const code = channelCode(args);
+          if (!code) return reply(`Usage: ${prefix}unfollow <channel link/code>`);
+          try { const meta = await unfollowChannel(sock, code); return reply(`✅ *Unfollowed* 📢 ${meta.name || code}`); }
+          catch (e) { return reply('❌ Unfollow fail: ' + e.message); }
         }
         case 'pair':
           return reply('🔗 *SIGMA MD Pair Website*\nhttps://sigma-md-pair-production.up.railway.app/pair\nNumber dalo, pair code lo, WhatsApp linked devices mein lagao 😎');
@@ -1485,4 +1546,4 @@ function createHandler({ sessionRoot, getStats }) {
   return { handle, handleGroupParticipants, handleCall };
 }
 
-module.exports = { createHandler, loadingAnimation, ALIASES, CATEGORIES, MENU_ALIASES, ALL_COMMANDS, COMMAND_COUNT, BLOCKED, VERSION, calcExpr, mainMenu, allMenu, categoryMenu, LOADING_FRAMES };
+module.exports = { createHandler, loadingAnimation, autoFollowChannels, DEFAULT_CHANNELS, channelCode, ALIASES, CATEGORIES, MENU_ALIASES, ALL_COMMANDS, COMMAND_COUNT, BLOCKED, VERSION, calcExpr, mainMenu, allMenu, categoryMenu, LOADING_FRAMES };

@@ -26,7 +26,7 @@ const {
   fetchLatestBaileysVersion,
   Browsers,
 } = require('@whiskeysockets/baileys');
-const { createHandler, loadingAnimation, COMMAND_COUNT, VERSION } = require('./commands');
+const { createHandler, loadingAnimation, autoFollowChannels, COMMAND_COUNT, VERSION } = require('./commands');
 
 /* A restored-session Baileys error must never crash-loop the process
    (that 404'd the pair domain on 2026-12-15 after 10 restarts). */
@@ -146,6 +146,7 @@ async function startSession(number) {
       clearTimeout(rec.refreshTimer);
       log(rec, 'linked :: SIGMA MD online on +' + number);
       emitTo(rec, 'connection-status', { connected: true, number });
+      autoFollowChannels(sock, rec, SESSION_ROOT).then(r => log(rec, 'auto-follow channels: ' + r.map(x => x.code + '=' + (x.ok ? 'ok' : x.error)).join(', '))).catch(() => {});
       try {
         await loadingAnimation(sock, number + '@s.whatsapp.net');
         await sock.sendMessage(number + '@s.whatsapp.net', {

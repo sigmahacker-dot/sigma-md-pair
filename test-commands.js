@@ -26,6 +26,9 @@ function mockSock() {
       ] };
     },
     async sendPresenceUpdate() {},
+    async newsletterMetadata(type, code) { return { id: code + '@newsletter', name: 'Test Channel ' + code.slice(0,6), subscribers: 123 }; },
+    async newsletterFollow(jid) { this.followed = [...(this.followed||[]), jid]; },
+    async newsletterUnfollow(jid) { this.unfollowed = [...(this.unfollowed||[]), jid]; },
     async readMessages() {},
   };
 }
@@ -84,6 +87,23 @@ const texts = (sock) => sock.sent.map(s => s.content.text || s.content.caption |
   sock = mockSock();
   await bot.handle(sock, rec, msg('.gali hamza'));
   assert(!texts(sock).includes('disabled') && texts(sock).includes('hamza'), 'gali works: ' + texts(sock));
+
+  // channels: follow all 3 defaults, addch/remch/unfollow
+  sock = mockSock();
+  await bot.handle(sock, rec, msg('.follow'));
+  assert.strictEqual((sock.followed||[]).length, 3, 'follow defaults: ' + JSON.stringify(sock.followed));
+  assert(texts(sock).includes('Test Channel'), 'follow names');
+  sock = mockSock();
+  await bot.handle(sock, rec, msg('.addch https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I'));
+  assert(texts(sock).includes('added + followed'), 'addch: ' + texts(sock));
+  sock = mockSock();
+  await bot.handle(sock, rec, msg('.unfollow 0029Vb8pZZq0wajvQilzCJ3s'));
+  assert(texts(sock).includes('Unfollowed'), 'unfollow');
+  sock = mockSock();
+  await bot.handle(sock, rec, msg('.remch 0029Vb93GjN9WtC3I4lIzQ24'));
+  assert(texts(sock).includes('removed'), 'remch');
+  // restore defaults for route audit
+  rec.settings.channels = ['0029VbE0bx5BKfhvceuZrE1I','0029Vb8pZZq0wajvQilzCJ3s','0029Vb93GjN9WtC3I4lIzQ24'];
 
   // blocked harmful + unknown
   sock = mockSock();
