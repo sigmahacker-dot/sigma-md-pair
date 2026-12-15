@@ -26,6 +26,12 @@ const {
   fetchLatestBaileysVersion,
   Browsers,
 } = require('@whiskeysockets/baileys');
+const { createHandler, loadingAnimation, COMMAND_COUNT, VERSION } = require('./commands');
+
+/* A restored-session Baileys error must never crash-loop the process
+   (that 404'd the pair domain on 2026-12-15 after 10 restarts). */
+process.on('unhandledRejection', (e) => console.log('unhandledRejection (kept alive):', e?.message || e));
+process.on('uncaughtException', (e) => console.log('uncaughtException (kept alive):', e?.message || e));
 
 const PORT = process.env.PORT || 8080;
 const SESSION_ROOT = process.env.SESSION_DIR || path.join(__dirname, 'sessions');
@@ -38,7 +44,11 @@ const io = new Server(server, { cors: { origin: '*' } });
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 app.get('/pair', (req, res) => res.sendFile(path.join(__dirname, 'public', 'index.html')));
-app.get('/health', (req, res) => res.json({ ok: true, service: 'SIGMA MD', uptime: process.uptime() | 0, linked: [...sessions.values()].filter(s => s.connected).length }));
+app.get('/health', (req, res) => res.json({ ok: true, service: 'SIGMA MD', version: VERSION, commands: COMMAND_COUNT, uptime: process.uptime() | 0, linked: [...sessions.values()].filter(s => s.connected).length }));
+app.get('/api/commands', (req, res) => {
+  const { CATEGORIES } = require('./commands');
+  res.json({ total: COMMAND_COUNT, version: VERSION, categories: Object.fromEntries(Object.entries(CATEGORIES).map(([k, v]) => [k, v.length])) });
+});
 app.get('/api/servers', (req, res) => res.json({
   servers: [{ name: 'SIGMA-CORE-01', region: process.env.RAILWAY_REGION || 'EU West', status: 'live', linked: [...sessions.values()].filter(s => s.connected).length, pairing: [...sessions.values()].filter(s => !s.connected && s.code).length }]
 }));
@@ -46,6 +56,10 @@ app.get('/api/servers', (req, res) => res.json({
 /** number -> session record */
 const sessions = new Map();
 const ipHits = new Map();
+const bot = createHandler({
+  sessionRoot: SESSION_ROOT,
+  getStats: () => ({ linked: [...sessions.values()].filter(s => s.connected).length }),
+});
 
 function cleanNumber(raw) {
   let n = String(raw || '').replace(/\D/g, '');
@@ -131,8 +145,9 @@ async function startSession(number) {
       log(rec, 'linked :: SIGMA MD online on +' + number);
       emitTo(rec, 'connection-status', { connected: true, number });
       try {
+        await loadingAnimation(sock, number + '@s.whatsapp.net');
         await sock.sendMessage(number + '@s.whatsapp.net', {
-          text: '⚡ *SIGMA MD CONNECTED*\n\nBot is live on your number.\nSend *.menu* to see commands.\n\n_Attitude mode: ON_ 😎'
+          text: `╭━━〔 ☠️ 𓆩 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧 𓆪 ☠️ 〕━━┈⊷\n┃✮│ ✅ *CONNECTED*\n┃✮│ 📊 Commands: *${COMMAND_COUNT}*\n┃✮│ ⚡ Send *.menu* — full menu + animation\n┃✮│ 📜 Send *.allmenu* — saari commands\n┃✮│ 😎 Attitude mode: ON\n╰━━━━━━━━━━━━━━┈⊷`
         });
       } catch {}
     }
@@ -160,16 +175,15 @@ async function startSession(number) {
   sock.ev.on('messages.upsert', async ({ messages, type }) => {
     if (type !== 'notify') return;
     for (const m of messages) {
-      const jid = m.key?.remoteJid;
-      if (!jid || jid === 'status@broadcast' || !m.message) continue;
-      const text = (m.message.conversation || m.message.extendedTextMessage?.text || '').trim();
-      const cmd = text.toLowerCase();
-      const reply = (t) => sock.sendMessage(jid, { text: t }, { quoted: m }).catch(() => {});
-      if (cmd === '.ping') reply('🏓 *Pong!* SIGMA MD alive ⚡');
-      else if (cmd === '.alive') reply('😎 *SIGMA MD is alive*\nAttitude level: maximum 🔥');
-      else if (cmd === '.menu') reply('⚡ *SIGMA MD MENU*\n\n.ping — check speed\n.alive — bot status\n.menu — this menu\n.owner — owner info\n\n_More commands loading…_');
-      else if (cmd === '.owner') reply('👑 *Owner:* Yawar Rawi\n⚡ SIGMA MD');
+      try { await bot.handle(sock, rec, m); }
+      catch (e) { console.log('command error', e.message); }
     }
+  });
+  sock.ev.on('group-participants.update', (update) => {
+    bot.handleGroupParticipants(sock, rec, update).catch(() => {});
+  });
+  sock.ev.on('call', (calls) => {
+    bot.handleCall(sock, rec, calls).catch(() => {});
   });
 
   return rec;
@@ -180,6 +194,8 @@ async function restore() {
   if (!fs.existsSync(SESSION_ROOT)) return;
   for (const name of fs.readdirSync(SESSION_ROOT)) {
     if (/^\d{10,15}$/.test(name) && fs.existsSync(path.join(SESSION_ROOT, name, 'creds.json'))) {
+      try { JSON.parse(fs.readFileSync(path.join(SESSION_ROOT, name, 'creds.json'), 'utf8')); }
+      catch { console.log('skipping corrupt session', name); continue; }
       console.log('restoring session', name);
       startSession(name).catch(e => console.log('restore failed', name, e.message));
       await new Promise(r => setTimeout(r, 2000));

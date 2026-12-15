@@ -1,1 +1,20 @@
-{"dependencies":{"@whiskeysockets/baileys":"^6.7.18","express":"^4.21.2","pino":"^9.5.0","socket.io":"^4.8.1"},"description":"SIGMA MD WhatsApp pairing terminal","engines":{"node":">=18.0.0"},"main":"server.js","name":"sigma-md-pair","scripts":{"start":"node server.js"},"version":"1.0.0"}
+{
+  "dependencies": {
+    "@whiskeysockets/baileys": "^6.7.18",
+    "express": "^4.21.2",
+    "pino": "^9.5.0",
+    "sharp": "^0.33.5",
+    "socket.io": "^4.8.1"
+  },
+  "description": "SIGMA MD WhatsApp pairing terminal + full bot core (loading animation on every command, 809 commands)",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "main": "server.js",
+  "name": "sigma-md-pair",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --check server.js && node --check commands.js && node test-commands.js"
+  },
+  "version": "5.0.0"
+}
