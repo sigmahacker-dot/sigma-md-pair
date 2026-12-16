@@ -34,6 +34,7 @@ const { writeExif, imageToWebp, videoToWebp, writeExifImg, writeExifVid } = requ
 const { isUrl, generateMessageTag, getBuffer, getSizeMedia, fetch } = require('./allfunc/myfunc')
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const { SESSION_DIR, PAIRING_FILE, ensureSessionDir, sessionPathFor } = require('./session-dir');
+const sigmaBotMode = require('./botmode');
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -566,7 +567,24 @@ async function startpairing(kingbadboiNumber) {
             }
 
             // 🔥 REGULAR MESSAGE PROCESSING - This handles all your commands
-            if (!bad.public && !badboijid.key.fromMe && chatUpdate.type === 'notify') return;
+            // Private/Public is per paired number, persisted on the Volume.
+            // Refresh on every message: a stale bad.public (or the old
+            // bad.public = true on reconnect) flipped .private back to
+            // public on its own. Main Owner/Admin pass via drenox isCreator,
+            // so only drop here when sender is clearly not the paired self
+            // AND not a creator — drenox makes the final call, this is just
+            // the fast path for ordinary users in private mode.
+            bad.public = sigmaBotMode.isPublicMode(kingbadboiNumber);
+            if (!bad.public && !badboijid.key.fromMe && chatUpdate.type === 'notify') {
+                const senderNum = String(badboijid.key.participantAlt || badboijid.key.remoteJidAlt || badboijid.key.participant || badboijid.key.remoteJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+                let isCreatorSender = false;
+                try {
+                    const sigmaRoles = require('./roles');
+                    const mainOwners = [...new Set([...sigmaRoles.getEnvOwners(), '923555052009', '923379742452'])];
+                    isCreatorSender = ['main', 'admin'].includes(sigmaRoles.roleOf([senderNum], mainOwners));
+                } catch {}
+                if (!isCreatorSender) return;
+            }
             if (badboijid.key.id.startsWith('BAE5') && badboijid.key.id.length === 16) return;
             
             // Make bad socket available globally
@@ -618,7 +636,9 @@ async function startpairing(kingbadboiNumber) {
         }
     }
 
-    bad.public = true
+    // Mode belongs to this paired number and survives reconnect/redeploy.
+    // (Was: bad.public = true on every connect — .private khud public ho jata tha.)
+    bad.public = sigmaBotMode.isPublicMode(kingbadboiNumber)
     bad.sendText = (jid, text, quoted = '', options) => bad.sendMessage(jid, { text: text, ...options }, { quoted })
 
     bad.getFile = async (PATH, save) => {
@@ -889,7 +909,7 @@ async function startpairing(kingbadboiNumber) {
                                          `✨ *Status:* Successfully Connected!\n` +
                                          `👑 *Owner:* 𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓\n` +
                                          `📦 *Version:* 4.0\n` +
-                                         `⚡ *Mode:* Public / Multi-Device Active\n` +
+                                         `⚡ *Mode:* ${sigmaBotMode.getBotMode(kingbadboiNumber) === 'private' ? 'Private' : 'Public'} / Multi-Device Active\n` +
                                          `🔗 *Official Channel:* https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I\n\n` +
                                          `🎉 *Thank you for choosing SIGMA MD BOT! Type .menu to explore commands.*`;
                     

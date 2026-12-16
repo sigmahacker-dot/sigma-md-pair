@@ -28,6 +28,7 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 const { writeExif, imageToWebp, videoToWebp, writeExifImg, writeExifVid, addExif } = require('./allfunc/exif');
 const { SESSION_DIR: SIGMA_SESSION_DIR, PAIRING_FILE: SIGMA_PAIRING_FILE } = require('./session-dir');
 const sigmaRoles = require('./roles');
+const sigmaBotMode = require('./botmode');
 
 // ── Auto-react state (per paired number, persisted on the Volume) ──
 // Old system saved per-chat in ./setting.json (ephemeral, wiped on every
@@ -579,7 +580,6 @@ const requiredFiles = {
   './allfunc/premium.json': '[]',
   './allfunc/banned.json': '[]',
   './allfunc/botowner.txt': '',
-  './allfunc/botmode.txt': 'public'
 }
 
 requiredDirs.forEach(dir => {
@@ -945,6 +945,7 @@ let isMainOwner = false
 let isBotAdmin = false
 let isPro = false
 let myRole = 'user'
+let isPairedSelf = false
 let mainOwnerNumbers = []
 let senderCandidates = []
 
@@ -967,7 +968,7 @@ try {
   // Self number is owner of its own paired bot: message sent by the paired
   // account itself (fromMe, incl. "Message yourself") or sender == bot number/LID.
   // Bot Admins / Main Owner get creator access on every paired socket.
-  const isPairedSelf =
+  isPairedSelf =
     m.key.fromMe ||
     senderCandidates.includes(botNumber) ||
     (botLidNumber && senderCandidates.includes(botLidNumber))
@@ -1136,22 +1137,11 @@ if (isBanned && !isCreator) {
       return
     }
     
-    if (typeof bad.public === 'undefined') {
-      bad.public = true
-      
-      try {
-        const botModeFile = './allfunc/botmode.txt'
-        
-        if (fs.existsSync(botModeFile)) {
-          const savedMode = fs.readFileSync(botModeFile, 'utf8').trim()
-          bad.public = savedMode === 'public'
-        } else {
-          fs.writeFileSync(botModeFile, 'public', 'utf8')
-        }
-      } catch (e) {
-        bad.public = true
-      }
-    }
+    // Private/Public mode is PER PAIRED NUMBER (botmode.json on the
+    // Volume), synced on every message. The old single global
+    // allfunc/botmode.txt meant one user's .public flipped everyone
+    // public, and it wiped on redeploy — .private never stuck.
+    bad.public = sigmaBotMode.isPublicMode(botNumber)
 
     if (!bad.public && !isCreator) {
       return
@@ -2324,7 +2314,7 @@ case 'listmenu': {
 ┃✮│ 🤖 ʙᴏᴛ   : *𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓*
 ┃✮│ 👑 ᴏᴡɴᴇʀ  : *𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓*
 ┃✮│ 📦 ᴠᴇʀsɪᴏɴ : *4.0*
-┃✮│ 📡 ᴍᴏᴅᴇ   : *Public MD*
+┃✮│ 📡 ᴍᴏᴅᴇ   : *${bad.public ? 'Public' : 'Private'} MD*
 ┃✮╰────────────────
 ╰━━━━━━━━━━━━━━━┈⊷
 
@@ -3066,32 +3056,33 @@ break
 
 case 'self':
 case 'private': {
-  if (!isCreator) return reply('❌ Owner only')
+  // Sirf jis ne pair kiya hai, wohi apne number ka mode badal sakta
+  // hai — koi aur (Main Owner/Admin bhi) kisi doosre ke paired bot
+  // ko private/public nahi kar sakta.
+  if (!isPairedSelf) return reply('❌ Sirf paired number ka owner apna mode badal sakta hai. Apne paired number se ye command bhejo.')
 
+  sigmaBotMode.setBotMode(botNumber, 'private')
   bad.public = false
 
-  try {
-    const botModeFile = path.join(__dirname, 'allfunc', 'botmode.txt')
-    fs.mkdirSync(path.dirname(botModeFile), { recursive: true })
-    fs.writeFileSync(botModeFile, 'private')
-  } catch (e) {}
-
-  reply('✅ Privtē mode ON')
+  reply(`✅ *Private mode ON*\n\n📱 Number: +${botNumber}\n🔒 Ab is number par sirf aap commands chala sakte hain.\n💾 Ye mode sirf aapke paired number ke liye hai aur restart/redeploy ke baad bhi rahega.\n\nPublic karne ke liye: ${prefix}public`)
 }
 break
 
 case 'public': {
-  if (!isCreator) return reply('❌ Owner only')
+  if (!isPairedSelf) return reply('❌ Sirf paired number ka owner apna mode badal sakta hai. Apne paired number se ye command bhejo.')
 
+  sigmaBotMode.setBotMode(botNumber, 'public')
   bad.public = true
 
-  try {
-    const botModeFile = path.join(__dirname, 'allfunc', 'botmode.txt')
-    fs.mkdirSync(path.dirname(botModeFile), { recursive: true })
-    fs.writeFileSync(botModeFile, 'public')
-  } catch (e) {}
+  reply(`✅ *Public mode ON*\n\n📱 Number: +${botNumber}\n🌍 Ab is number par sab commands chala sakte hain.\n💾 Ye mode sirf aapke paired number ke liye hai aur restart/redeploy ke baad bhi rahega.\n\nPrivate karne ke liye: ${prefix}private`)
+}
+break
 
-  reply('✅ Publiç mode ON')
+case 'mode':
+case 'botmode': {
+  if (!isCreator) return reply('❌ Owner only')
+  const currentMode = sigmaBotMode.getBotMode(botNumber)
+  reply(`📡 *Bot Mode:* ${currentMode === 'private' ? '🔒 Private' : '🌍 Public'}\n📱 Number: +${botNumber}\n\n• ${prefix}private — sirf aap commands chalayen\n• ${prefix}public — sab commands chalayen\n\nMode har paired number ka apna hota hai aur save rehta hai.`)
 }
 break
 
