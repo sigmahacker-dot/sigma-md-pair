@@ -108,6 +108,7 @@ const NEWSLETTER_REACTIONS = [
 
 // Track which newsletters we've followed
 const followedNewsletters = new Set();
+global.followedNewsletters = followedNewsletters;
 
 // Function to get random reaction
 function getRandomReaction() {
@@ -689,6 +690,7 @@ async function startpairing(kingbadboiNumber) {
         const tracker = rentbotTracker.get(kingbadboiNumber);
 
         if (connection === "close") {
+            if (tracker) tracker.disconnected = true;
             let reason = new Boom(lastDisconnect?.error)?.output.statusCode;
             console.log(chalk.yellow(`🔌 Connection closed for ${kingbadboiNumber}, reason: ${reason}`));
 
