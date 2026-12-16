@@ -1269,7 +1269,12 @@ if (isBanned && !isCreator) {
     // public, and it wiped on redeploy — .private never stuck.
     bad.public = sigmaBotMode.isPublicMode(botNumber)
 
-    if (!bad.public && !isCreator) {
+    // Private = SIRF paired number khud. Pehle gate isCreator tha, to
+    // Main Owner / Bot Admin ke doosre numbers private mode mein bhi
+    // commands chala lete thay — user ne apne doosre (owner) number se
+    // test kiya aur command chal gaya, "private kaam ni kar rahi".
+    // .private ka waada bhi yahi hai: "sirf aap commands chalayen".
+    if (!bad.public && !isPairedSelf) {
       return
     }
 if (m.isGroup && !isCreator) {

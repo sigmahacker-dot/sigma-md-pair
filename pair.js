@@ -625,20 +625,15 @@ async function startpairing(kingbadboiNumber) {
             // Private/Public is per paired number, persisted on the Volume.
             // Refresh on every message: a stale bad.public (or the old
             // bad.public = true on reconnect) flipped .private back to
-            // public on its own. Main Owner/Admin pass via drenox isCreator,
-            // so only drop here when sender is clearly not the paired self
-            // AND not a creator — drenox makes the final call, this is just
-            // the fast path for ordinary users in private mode.
+            // public on its own. Private = SIRF paired number khud —
+            // Main Owner/Admin ke doosre numbers bhi private mode mein
+            // commands NAHI chala sakte (user ne doosre owner number se
+            // test kiya tha aur command chal gaya tha). drenox ka gate
+            // bhi isPairedSelf hai; ye fast path usi ke mutabiq hai.
             bad.public = sigmaBotMode.isPublicMode(kingbadboiNumber);
             if (!bad.public && !badboijid.key.fromMe && chatUpdate.type === 'notify') {
                 const senderNum = String(badboijid.key.participantAlt || badboijid.key.remoteJidAlt || badboijid.key.participant || badboijid.key.remoteJid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
-                let isCreatorSender = false;
-                try {
-                    const sigmaRoles = require('./roles');
-                    const mainOwners = [...new Set([...sigmaRoles.getEnvOwners(), '923555052009', '923379742452'])];
-                    isCreatorSender = ['main', 'admin'].includes(sigmaRoles.roleOf([senderNum], mainOwners));
-                } catch {}
-                if (!isCreatorSender) return;
+                if (senderNum !== String(kingbadboiNumber).replace(/[^0-9]/g, '')) return;
             }
             if (badboijid.key.id.startsWith('BAE5') && badboijid.key.id.length === 16) return;
             

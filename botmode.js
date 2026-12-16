@@ -3,8 +3,9 @@
 // SIGMA MD — Private / Public mode, PER PAIRED NUMBER
 //
 // Har paired user ka apna mode hai: jis ne pair kiya, sirf usi ki
-// marzi — .private kare to us ke number par sirf wohi (aur Main
-// Owner / Bot Admin) commands chala sakta hai, .public kare to sab.
+// marzi — .private kare to us ke number par sirf wohi khud (paired
+// number) commands chala sakta hai, Main Owner/Admin ke doosre
+// numbers bhi nahi; .public kare to sab.
 //
 // Pehle ye ek hi global file (allfunc/botmode.txt) thi jo:
 //   1. saare paired users SHARE karte thay — ek ka .public sab ko
