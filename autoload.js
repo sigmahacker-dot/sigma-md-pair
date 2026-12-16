@@ -1,6 +1,7 @@
 const fs = require('fs').promises;
 const path = require('path');
 const chalk = require('chalk');
+const { SESSION_DIR, ensureSessionDir } = require('./session-dir');
 
 let isAutoLoadRunning = false;
 let isShuttingDown = false;
@@ -114,15 +115,8 @@ module.exports = {
     console.log(chalk.yellow('🔄 Auto-loading all paired users...'));
 
     try {
-      const pairingDir = path.join(__dirname, 'kingbadboitimewisher', 'pairing');
+      const pairingDir = ensureSessionDir();
       
-      // Check if pairing directory exists
-      try {
-        await fs.access(pairingDir);
-      } catch {
-        console.log(chalk.red('❌ Pairing directory not found.'));
-        return { success: false, message: 'Pairing directory not found', total: 0, successful: 0 };
-      }
 
       // Read all directories in pairing folder
       const files = await fs.readdir(pairingDir, { withFileTypes: true });
