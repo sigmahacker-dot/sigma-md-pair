@@ -12,9 +12,10 @@ const path = require('path');
 const chalk = require('chalk');
 const figlet = require('figlet');
 const startpairing = require('./pair');
+const { SESSION_DIR, ensureSessionDir } = require('./session-dir');
 
 const PORT = process.env.PORT || 8080;
-const PAIRING_DIR = './kingbadboitimewisher/pairing/';
+const PAIRING_DIR = SESSION_DIR;
 const VISITOR_DB = path.join(__dirname, 'database', 'dashboard_visitors.json');
 const visitorSessions = new Map();
 const visitorData = new Map();
@@ -184,10 +185,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 const autoLoadPairs = async () => {
     console.log(chalk.cyan('🔄 Auto-loading all paired users...'));
     
-    if (!fs.existsSync(PAIRING_DIR)) {
-        console.log(chalk.red('❌ Pairing directory not found.'));
-        return;
-    }
+    ensureSessionDir();
 
     const pairedUsers = fs.readdirSync(PAIRING_DIR, { withFileTypes: true })
         .filter(dirent => dirent.isDirectory())
@@ -229,8 +227,10 @@ const initializeBot = async () => {
     // Load Telegram Bot
     try {
         console.log(chalk.blue('📱 Loading Telegram pairing system...'));
-        require('./bot');
-        console.log(chalk.green('✅ Telegram bot loaded successfully!'));
+        const tg = require('./bot');
+        console.log(tg && tg.disabled
+            ? chalk.yellow('⚠️ Telegram bot disabled: TELEGRAM_BOT_TOKEN not set in Railway Variables')
+            : chalk.green('✅ Telegram bot loaded successfully!'));
     } catch (error) {
         console.log(chalk.red('❌ Failed to load Telegram bot:', error.message));
     }
