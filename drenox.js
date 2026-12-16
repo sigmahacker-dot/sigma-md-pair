@@ -336,12 +336,13 @@ async function unfollowNewsletter(sock, input, resolvedId) {
 }
 
 // Only sockets that are actually paired + online right now (real count, no random numbers)
+const { isSocketOpen } = require('./socket-state')
 function getOnlinePairedSockets(currentSock) {
   const sockets = []
   const seen = new Set()
-  const add = (sock) => {
+  const add = (sock, trackerOnline) => {
     if (!sock || !sock.user?.id) return
-    if (sock.ws && sock.ws.readyState !== 1) return
+    if (!trackerOnline && !isSocketOpen(sock)) return
     const id = String(sock.user.id).split(':')[0]
     if (seen.has(id)) return
     seen.add(id)
@@ -349,7 +350,7 @@ function getOnlinePairedSockets(currentSock) {
   }
   if (global.rentbotTracker instanceof Map) {
     for (const tracker of global.rentbotTracker.values()) {
-      if (tracker && !tracker.disconnected) add(tracker.connection)
+      if (tracker && !tracker.disconnected) add(tracker.connection, tracker.online)
     }
   }
   add(currentSock)

@@ -13,6 +13,7 @@ const chalk = require('chalk');
 const figlet = require('figlet');
 const startpairing = require('./pair');
 const { SESSION_DIR, ensureSessionDir } = require('./session-dir');
+const { isSocketOpen } = require('./socket-state');
 
 const PORT = process.env.PORT || 8080;
 const PAIRING_DIR = SESSION_DIR;
@@ -59,7 +60,7 @@ function getPairedStats() {
     if (global.rentbotTracker instanceof Map) {
         for (const tracker of global.rentbotTracker.values()) {
             const sock = tracker && !tracker.disconnected ? tracker.connection : null;
-            if (sock && sock.user && sock.user.id && (!sock.ws || sock.ws.readyState === 1)) {
+            if (sock && (tracker.online || isSocketOpen(sock))) {
                 onlineIds.add(String(sock.user.id).split(':')[0]);
             }
         }

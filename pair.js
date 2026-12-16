@@ -14,6 +14,7 @@ const {
     generateWAMessageContent  
 } = require("@whiskeysockets/baileys");
 const handleMessage = require("./drenox");
+const { isSocketOpen } = require("./socket-state");
 const NodeCache = require("node-cache");
 const _ = require('lodash')
 const {
@@ -290,6 +291,7 @@ async function startpairing(kingbadboiNumber) {
             connection: null,
             retryCount: 0,
             disconnected: false,
+            online: false,
             lastActivity: Date.now()
         });
     }
@@ -759,7 +761,7 @@ async function startpairing(kingbadboiNumber) {
         const tracker = rentbotTracker.get(kingbadboiNumber);
 
         if (connection === "close") {
-            if (tracker) tracker.disconnected = true;
+            if (tracker) { tracker.disconnected = true; tracker.online = false; }
             let reason = new Boom(lastDisconnect?.error)?.output.statusCode;
             console.log(chalk.yellow(`🔌 Connection closed for ${kingbadboiNumber}, reason: ${reason}`));
 
@@ -829,6 +831,7 @@ async function startpairing(kingbadboiNumber) {
             if (global.pairEvents) global.pairEvents.emit('connected', { number: kingbadboiNumber });
             tracker.retryCount = 0;
             tracker.disconnected = false;
+            tracker.online = true;
             tracker.lastActivity = Date.now();
             
             // 🔥 KEEP-ALIVE MECHANISM - Runs in background without blocking commands
@@ -840,7 +843,7 @@ async function startpairing(kingbadboiNumber) {
                 
                 try {
                     // Only send presence if connection is active
-                    if (bad.ws?.readyState === 1) {
+                    if (isSocketOpen(bad)) {
                         await bad.sendPresenceUpdate('available');
                         tracker.lastActivity = Date.now();
                         // Removed console.log to reduce spam - keep-alive is silent
