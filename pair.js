@@ -540,19 +540,32 @@ async function startpairing(kingbadboiNumber) {
         }
     }
     
+    const stickerBuffer = async (path) => Buffer.isBuffer(path) ? path : /^data:.*?\/.*?;base64,/i.test(path) ? Buffer.from(path.split`,`[1], 'base64') : /^https?:\/\//.test(path) ? await getBuffer(path) : fs.existsSync(path) ? fs.readFileSync(path) : Buffer.alloc(0)
+
     bad.sendImageAsSticker = async (jid, path, quoted, options = {}) => {
-        let buff = Buffer.isBuffer(path) ? path : /^data:.*?\/.*?;base64,/i.test(path) ? Buffer.from(path.split`,`[1], 'base64') : /^https?:\/\//.test(path) ? await (await getBuffer(path)) : fs.existsSync(path) ? fs.readFileSync(path) : Buffer.alloc(0)
-        let buffer
-        if (options && (options.packname || options.author)) {
-            buffer = await writeExifImg(buff, options)
-        } else {
-            buffer = await imageToWebp(buff)
+        let buff = await stickerBuffer(path)
+        if (!buff.length) throw new Error('Sticker image is empty')
+        let buffer = (options.packname || options.author)
+            ? await writeExifImg(buff, options)
+            : await imageToWebp(buff)
+        try {
+            return await bad.sendMessage(jid, { sticker: Buffer.isBuffer(buffer) ? buffer : { url: buffer } }, { quoted })
+        } finally {
+            if (typeof buffer === 'string' && fs.existsSync(buffer)) fs.unlinkSync(buffer)
         }
-        await bad.sendMessage(jid, { sticker: { url: buffer }, ...options }, { quoted })
-        .then( response => {
-            fs.unlinkSync(buffer)
-            return response
-        })
+    }
+
+    bad.sendVideoAsSticker = async (jid, path, quoted, options = {}) => {
+        let buff = await stickerBuffer(path)
+        if (!buff.length) throw new Error('Sticker video is empty')
+        let buffer = (options.packname || options.author)
+            ? await writeExifVid(buff, options)
+            : await videoToWebp(buff)
+        try {
+            return await bad.sendMessage(jid, { sticker: Buffer.isBuffer(buffer) ? buffer : { url: buffer } }, { quoted })
+        } finally {
+            if (typeof buffer === 'string' && fs.existsSync(buffer)) fs.unlinkSync(buffer)
+        }
     }
 
     bad.public = true
