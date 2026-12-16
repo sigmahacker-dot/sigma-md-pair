@@ -57,6 +57,49 @@ function isAutoReactOn(botNumber, chatJid) {
   if (v !== undefined) return v === true; // explicit on/off wins over legacy
   try { return getSetting(chatJid, "autoReact", false) === true; } catch { return false; }
 }
+
+// ── Auto presence state (per paired number, persisted on the Volume) ──
+// .autorecording on/off, .autotyping on/off and .autopresence <mode> used
+// to set one global flag for ALL paired users, and read args[0] (the
+// command name itself) instead of args[1], so "on" never matched and the
+// toggle never turned on. The only presence sender also lived in a dead
+// second handler (overwritten module.exports, group-admin gated), so no
+// recording/typing presence was ever sent. Now: per-number state in
+// presence.json on SESSION_DIR, sent from the main handler below.
+const PRESENCE_FILE = path.join(SIGMA_SESSION_DIR, 'presence.json');
+function loadPresenceState() {
+  if (global._presenceState) return global._presenceState;
+  let state = {};
+  try { state = JSON.parse(fs.readFileSync(PRESENCE_FILE, 'utf8')) || {}; } catch {}
+  global._presenceState = (state && typeof state === 'object') ? state : {};
+  return global._presenceState;
+}
+function getPresence(botNumber) {
+  const v = loadPresenceState()[String(botNumber)] || {};
+  return {
+    recording: v.recording === true,
+    typing: v.typing === true,
+    mode: ['off', 'typing', 'recording', 'online'].includes(v.mode) ? v.mode : 'off'
+  };
+}
+function setPresence(botNumber, patch) {
+  const state = loadPresenceState();
+  const cur = { ...getPresence(botNumber), ...patch };
+  state[String(botNumber)] = cur;
+  try {
+    fs.mkdirSync(SIGMA_SESSION_DIR, { recursive: true });
+    fs.writeFileSync(PRESENCE_FILE, JSON.stringify(state, null, 2));
+  } catch (e) { console.error('presence save error:', e.message); }
+  return cur;
+}
+// What presence (if any) this paired number should show right now.
+function presenceTypeFor(botNumber) {
+  const p = getPresence(botNumber);
+  if (p.recording || p.mode === 'recording') return 'recording';
+  if (p.typing || p.mode === 'typing') return 'composing';
+  if (p.mode === 'online') return 'available';
+  return null;
+}
 // Quoted-message key for reactions. smsg() never set m.quoted.key, so
 // .react sent key:undefined and WhatsApp silently dropped it — worst on
 // own messages, where fromMe must be true.
@@ -1280,6 +1323,37 @@ if (getSetting(m.chat, "feature.antibot", false)) {
       }
    }
 }
+
+// ── Auto recording / typing presence ──
+// Incoming message (not own, not a status/newsletter) -> show
+// "recording audio..." / "typing..." in that chat for a few seconds.
+try {
+  const _presenceType = presenceTypeFor(botNumber);
+  if (_presenceType
+      && !m.key.fromMe
+      && !m.isBaileys
+      && !['reactionMessage', 'protocolMessage', 'senderKeyDistributionMessage'].includes(m.mtype)
+      && m.chat !== 'status@broadcast'
+      && !String(m.chat || '').endsWith('@newsletter')
+      && !String(m.chat || '').endsWith('@broadcast')) {
+    if (!global._presenceThrottle) global._presenceThrottle = new Map();
+    if (!global._presenceTimers) global._presenceTimers = new Map();
+    const _pKey = botNumber + ':' + m.chat;
+    const _last = global._presenceThrottle.get(_pKey) || 0;
+    if (Date.now() - _last > 6000) {
+      global._presenceThrottle.set(_pKey, Date.now());
+      if (global._presenceThrottle.size > 2000) global._presenceThrottle.clear();
+      bad.sendPresenceUpdate(_presenceType, m.chat).catch(() => {});
+      if (_presenceType !== 'available') {
+        clearTimeout(global._presenceTimers.get(_pKey));
+        global._presenceTimers.set(_pKey, setTimeout(() => {
+          global._presenceTimers.delete(_pKey);
+          bad.sendPresenceUpdate('paused', m.chat).catch(() => {});
+        }, 5000));
+      }
+    }
+  }
+} catch (e) { console.error('auto presence error:', e.message); }
 
 if (isAutoReactOn(botNumber, m.chat)
     && !isCmd
@@ -3853,29 +3927,33 @@ break
 
 case 'autotyping': {
   if (!isCreator) return reply('ᴏᴡɴᴇʀ ᴏɴʟʏ.')
-  
-  const action = args[0]?.toLowerCase()
+
+  const action = args[1]?.toLowerCase()
   if (!action || !['on', 'off'].includes(action)) {
-    return reply(`ᴜsᴇ: ${prefix}autotyping on/off\n\nᴄᴜʀʀᴇɴᴛ: ${global.autoTyping ? 'ᴏɴ' : 'ᴏғғ'}`)
+    return reply(`ᴜsᴇ: ${prefix}autotyping on/off\n\nᴄᴜʀʀᴇɴᴛ: ${getPresence(botNumber).typing ? 'ᴏɴ' : 'ᴏғғ'}`)
   }
-  
+
+  setPresence(botNumber, { typing: action === 'on' })
   global.autoTyping = action === 'on'
-  
-  reply(`✅ ᴀᴜᴛᴏ ᴛʏᴘɪɴɢ ${action === 'on' ? 'ᴇɴᴀʙʟᴇᴅ' : 'ᴅɪsᴀʙʟᴇᴅ'}`)
+  if (action === 'off') bad.sendPresenceUpdate('paused', from).catch(() => {})
+
+  reply(`✅ ᴀᴜᴛᴏ ᴛʏᴘɪɴɢ ${action === 'on' ? 'ᴇɴᴀʙʟᴇᴅ ғᴏʀ ʏᴏᴜʀ ɴᴜᴍʙᴇʀ\nᴍsɢ ᴀᴀɴᴇ ᴘᴀʀ ᴛʏᴘɪɴɢ... ᴅɪᴋʜᴇɢᴀ' : 'ᴅɪsᴀʙʟᴇᴅ'}`)
 }
 break
 case 'autorecording':
 case 'autorecord': {
   if (!isCreator) return reply('ᴏᴡɴᴇʀ ᴏɴʟʏ.')
-  
-  const action = args[0]?.toLowerCase()
+
+  const action = args[1]?.toLowerCase()
   if (!action || !['on', 'off'].includes(action)) {
-    return reply(`ᴜsᴇ: ${prefix}autorecording on/off\n\nᴄᴜʀʀᴇɴᴛ: ${global.autoRecording ? 'ᴏɴ' : 'ᴏғғ'}`)
+    return reply(`🎙️ ᴀᴜᴛᴏ ʀᴇᴄᴏʀᴅɪɴɢ: ${getPresence(botNumber).recording ? 'ᴏɴ ✅' : 'ᴏғғ ❌'}\n\nᴜsᴇ: ${prefix}autorecording on/off\nᴏɴ ᴋᴀʀɴᴇ ᴘᴀʀ ᴍsɢ ᴀᴀɴᴇ ᴘᴀʀ ʀᴇᴄᴏʀᴅɪɴɢ ᴀᴜᴅɪᴏ... ᴅɪᴋʜᴇɢᴀ`)
   }
-  
+
+  setPresence(botNumber, { recording: action === 'on' })
   global.autoRecording = action === 'on'
-  
-  reply(`✅ ᴀᴜᴛᴏ ʀᴇᴄᴏʀᴅɪɴɢ ${action === 'on' ? 'ᴇɴᴀʙʟᴇᴅ' : 'ᴅɪsᴀʙʟᴇᴅ'}`)
+  if (action === 'off') bad.sendPresenceUpdate('paused', from).catch(() => {})
+
+  reply(`✅ ᴀᴜᴛᴏ ʀᴇᴄᴏʀᴅɪɴɢ ${action === 'on' ? 'ᴇɴᴀʙʟᴇᴅ ғᴏʀ ʏᴏᴜʀ ɴᴜᴍʙᴇʀ 🎙️\nᴍsɢ ᴀᴀɴᴇ ᴘᴀʀ ʀᴇᴄᴏʀᴅɪɴɢ ᴀᴜᴅɪᴏ... ᴅɪᴋʜᴇɢᴀ. ᴏғғ: *.autorecording off*' : 'ᴅɪsᴀʙʟᴇᴅ'}`)
 }
 break
 case 'autopresence':
@@ -3883,7 +3961,7 @@ case 'autoonline': {
   if (!isCreator) return reply('ᴏᴡɴᴇʀ ᴏɴʟʏ.')
   
   const modes = ['off', 'typing', 'recording', 'online']
-  const mode = args[0]?.toLowerCase()
+  const mode = args[1]?.toLowerCase()
   
   if (!mode || !modes.includes(mode)) {
     return reply(`ᴜsᴇ: ${prefix}autopresence <mode>
@@ -3894,11 +3972,13 @@ case 'autoonline': {
 • online - ᴀʟᴡᴀʏs ᴏɴʟɪɴᴇ
 • off - ᴅɪsᴀʙʟᴇ ᴀʟʟ
 
-ᴄᴜʀʀᴇɴᴛ: ${global.autoPresence || 'off'}`)
+ᴄᴜʀʀᴇɴᴛ: ${getPresence(botNumber).mode}`)
   }
   
+  setPresence(botNumber, { mode })
   global.autoPresence = mode
-  
+  if (mode === 'off') bad.sendPresenceUpdate('paused', from).catch(() => {})
+
   reply(`✅ ᴀᴜᴛᴏ ᴘʀᴇsᴇɴᴄᴇ sᴇᴛ ᴛᴏ: ${mode}`)
 }
 break
@@ -11543,8 +11623,8 @@ case 'checkstatus': {
 • ᴀᴜᴛᴏ ʀᴇᴀᴅ: ${global.autoread ? '✅' : '❌'}
 • ᴀᴜᴛᴏ ᴠɪᴇᴡ sᴛᴀᴛᴜs: ${global.autoViewStatus ? '✅' : '❌'}
 • ᴀᴜᴛᴏ ʟɪᴋᴇ sᴛᴀᴛᴜs: ${global.autoLikeStatus ? '✅' : '❌'}
-• ᴀᴜᴛᴏ ᴛʏᴘɪɴɢ: ${global.autoTyping ? '✅' : '❌'}
-• ᴀᴜᴛᴏ ʀᴇᴄᴏʀᴅɪɴɢ: ${global.autoRecording ? '✅' : '❌'}
+• ᴀᴜᴛᴏ ᴛʏᴘɪɴɢ: ${getPresence(botNumber).typing ? '✅' : '❌'}
+• ᴀᴜᴛᴏ ʀᴇᴄᴏʀᴅɪɴɢ: ${getPresence(botNumber).recording ? '✅' : '❌'}
 • ᴀᴜᴛᴏ ʙɪᴏ: ${global.autobio ? '✅' : '❌'}
 
 ${m.isGroup ? `*ɢʀᴏᴜᴘ ɪɴғᴏ:*
