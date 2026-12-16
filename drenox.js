@@ -123,8 +123,43 @@ async function followNewsletter(sock, input) {
   }
   if (!newsletterId) throw new Error('Unable to resolve channel ID')
   if (global.autoFollowNewsletterIds instanceof Set) global.autoFollowNewsletterIds.add(newsletterId)
-  await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' })
+  if (typeof sock.newsletterFollow === 'function') await sock.newsletterFollow(newsletterId)
+  else await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' })
   return newsletterId
+}
+
+async function unfollowNewsletter(sock, input) {
+  const normalized = normalizeNewsletterInput(input)
+  if (!normalized) throw new Error('Invalid WhatsApp channel link')
+  let newsletterId = normalized
+  if (!normalized.endsWith('@newsletter') && !/^\d+$/.test(normalized)) {
+    const metadata = await sock.newsletterMetadata('invite', normalized)
+    newsletterId = metadata?.id || metadata?.jid
+  }
+  if (!newsletterId) throw new Error('Unable to resolve channel ID')
+  if (typeof sock.newsletterUnfollow === 'function') await sock.newsletterUnfollow(newsletterId)
+  else await sock.newsletterMsg(newsletterId, { type: 'UNFOLLOW' })
+  return newsletterId
+}
+
+// yt-dlp downloader (installed via nixpacks) with API fallback handled by callers
+async function ytDlpDownload(url, audioOnly) {
+  const { execFile } = require('child_process')
+  const fs2 = require('fs'); const path2 = require('path'); const os = require('os')
+  const dir = fs2.mkdtempSync(path2.join(os.tmpdir(), 'sigma-yt-'))
+  const out = path2.join(dir, 'media.%(ext)s')
+  const args = ['--no-playlist','--js-runtimes','node','--remote-components','ejs:github','-o',out]
+  if (audioOnly) args.push('-f','bestaudio[ext=m4a]/bestaudio','-x','--audio-format','mp3')
+  else args.push('-f','bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=720]+ba/b','--merge-output-format','mp4')
+  args.push(url)
+  await new Promise((res,rej)=>execFile('yt-dlp',args,{timeout:180000,maxBuffer:10*1024*1024},(e,so,se)=>e?rej(new Error((se||e.message).slice(-300))):res()))
+  const files = fs2.readdirSync(dir).filter(f=>!f.endsWith('.part'))
+  if (!files.length) throw new Error('yt-dlp produced no file')
+  const file = path2.join(dir, files[0])
+  const buf = fs2.readFileSync(file)
+  fs2.rmSync(dir,{recursive:true,force:true})
+  if (buf.length > 64*1024*1024) throw new Error('File too large (>64MB)')
+  return buf
 }
 
 const welcomeMessages = [
@@ -1378,8 +1413,43 @@ case 'addch': {
 }
 break
 
+
+case 'remch': {
+    if (!isCreator) return m.reply(mess.only.owner)
+    if (!text) return m.reply(`*Example:* ${prefix}remch <channel_link>`)
+    let inviteCode = normalizeNewsletterInput(text)
+    if (!inviteCode) return m.reply('❌ Invalid WhatsApp channel link.')
+    let channels = []
+    try { channels = JSON.parse(fs.readFileSync('./allfunc/followedChannels.json','utf8')) || [] } catch(e) {}
+    if (!Array.isArray(channels)) channels = []
+    channels = channels.filter(c => normalizeNewsletterInput(String(c)) !== inviteCode)
+    fs.writeFileSync('./allfunc/followedChannels.json', JSON.stringify(channels, null, 2))
+    global.autoFollowChannels = [...new Set(channels)]
+    m.reply(`🗑️ *Channel removed from Auto-Follow list!*\n🔗 Code/ID: \`${inviteCode}\`\n\n🔄 Unfollowing for all paired users...`)
+    let successCount = 0, failCount = 0
+    if (global.rentbotTracker) {
+        for (let [number, tracker] of global.rentbotTracker) {
+            if (tracker.connection) {
+                try { await unfollowNewsletter(tracker.connection, inviteCode); successCount++ }
+                catch(e) { failCount++ }
+            }
+        }
+    }
+    m.reply(`✅ *Remove & Unfollow Complete!*\n\n🚀 Success: ${successCount}\n❌ Failed: ${failCount}\n📋 Remaining auto-follow: ${channels.length}`)
+}
+break
+
+case 'listch': {
+    if (!isCreator) return m.reply(mess.only.owner)
+    let channels = []
+    try { channels = JSON.parse(fs.readFileSync('./allfunc/followedChannels.json','utf8')) || [] } catch(e) {}
+    m.reply(`📋 *Auto-Follow Channels (${channels.length})*\n\n` + channels.map((c,i)=>`${i+1}. https://whatsapp.com/channel/${c}`).join('\n'))
+}
+break
+
 case 'chreact':
 case 'chrreacts': {
+    return m.reply('❌ Fake channel reactions are disabled on SIGMA MD.')
     if (!isCreator) return m.reply(mess.only.owner)
     if (!text) return m.reply(`*◆ 𝐂𝐇𝐑𝐄𝐀𝐂𝐓 (1k+ Reactions)*\n\n*Usage:* ${prefix}chreact <channel_post_link>|<emojis>\n*Example:* ${prefix}chreact https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I/123|😍,☠️,😈,❤️,😁,💀\n\n> *ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓*`)
     
@@ -6462,6 +6532,7 @@ case 'song': {
 
     // 3️⃣ Get audio buffer or download URL from robust multi-API fallbacks
     let audioBuffer = null
+    try { audioBuffer = await ytDlpDownload(video.url, true) } catch(e) { console.log('[PLAY] yt-dlp failed, trying APIs:', e.message) }
     
     // API 1: Delirius API
     try {
@@ -6513,7 +6584,6 @@ case 'song': {
     )
 
     // Cleanup
-    fs.rmSync(tempDir, { recursive: true, force: true })
     await bad.sendMessage(m.chat, { react: { text: '✅', key: m.key } })
 
   } catch (e) {
@@ -7024,6 +7094,10 @@ case 'ytaudio': {
   await loading();
   
   try {
+    try {
+      const buf = await ytDlpDownload(text, true);
+      return await bad.sendMessage(m.chat, { audio: buf, mimetype: 'audio/mpeg', fileName: 'sigma-audio.mp3' }, { quoted: m });
+    } catch(e) { console.log('[YTMP3] yt-dlp failed:', e.message) }
     const apiUrl = `${NEXORACLE_API}downloader/ytmp3?apikey=${NEXORACLE_KEY}&url=${encodeURIComponent(text)}`;
     const data = await fetchJson(apiUrl);
     
@@ -7047,12 +7121,18 @@ break;
 // YTMP4 - Download YouTube Videos
 // ═══════════════════════════════════════════════════════════
 case 'ytmp4':
+case 'yt':
+case 'video':
 case 'ytvideo': {
   if (!text) return reply(`*Usage:* ${prefix}ytmp4 <youtube url>`);
   
   await loading();
   
   try {
+    try {
+      const buf = await ytDlpDownload(text, false);
+      return await bad.sendMessage(m.chat, { video: buf, mimetype: 'video/mp4', fileName: 'sigma-video.mp4', caption: '✅ *SIGMA MD Video*' }, { quoted: m });
+    } catch(e) { console.log('[YTMP4] yt-dlp failed:', e.message) }
     const apiUrl = `${NEXORACLE_API}downloader/ytmp4?apikey=${NEXORACLE_KEY}&url=${encodeURIComponent(text)}`;
     const data = await fetchJson(apiUrl);
     
@@ -10060,46 +10140,16 @@ case 'tts': {
         await bad.sendMessage(m.chat, { react: { text: '🔊', key: m.key } });
         await reply('🔊 Generating speech...');
 
-        const gTTS = require('gtts');
-        const fs = require('fs');
-        const path = require('path');
-
-        const tempDir = path.join('/tmp', `tts-${Date.now()}`);
-        fs.mkdirSync(tempDir, { recursive: true });
-        const mp3File = path.join(tempDir, 'tts.mp3');
-
-        const gtts = new gTTS(text, 'en');
-
-        gtts.save(mp3File, async function(err) {
-            if (err) {
-                console.error('TTS Error:', err);
-                await bad.sendMessage(m.chat, { react: { text: '❌', key: m.key } });
-                return reply('❌ TTS failed.');
-            }
-
-            try {
-                const buffer = fs.readFileSync(mp3File);
-
-                await bad.sendMessage(m.chat, {
-                    audio: buffer,
-                    mimetype: 'audio/mpeg',
-                    ptt: true,
-                    fileName: 'tts.mp3'
-                }, { quoted: m });
-
-                fs.rmSync(tempDir, { recursive: true, force: true });
-                await bad.sendMessage(m.chat, { react: { text: '✅', key: m.key } });
-
-            } catch (sendErr) {
-                console.error('Send Error:', sendErr);
-                reply('❌ Failed to send audio.');
-            }
-        });
+        const googleTTS = require('google-tts-api');
+        const chunks = await googleTTS.getAllAudioBase64(text.slice(0, 1000), { lang: 'en', slow: false, host: 'https://translate.google.com' });
+        const buffer = Buffer.concat(chunks.map(c => Buffer.from(c.base64, 'base64')));
+        await bad.sendMessage(m.chat, { audio: buffer, mimetype: 'audio/mpeg', ptt: true, fileName: 'tts.mp3' }, { quoted: m });
+        await bad.sendMessage(m.chat, { react: { text: '✅', key: m.key } });
 
     } catch (e) {
         console.error('[TTS] ERROR:', e);
         await bad.sendMessage(m.chat, { react: { text: '❌', key: m.key } });
-        reply('❌ TTS failed. Run: npm install gtts');
+        reply('❌ TTS failed: ' + e.message);
     }
 }
 break;
@@ -10221,31 +10271,25 @@ case 'hdr': {
         await reply('✨ ᴇɴʜᴀɴᴄɪɴɢ ɪᴍᴀɢᴇ...');
         
         const media = await quoted.download();
-        const fetch = require('node-fetch');
-        const FormData = require('form-data');
-        
-        // Upload to telegraph first
-        const form = new FormData();
-        form.append('file', media, 'image.jpg');
-        
-        const upload = await fetch('https://telegra.ph/upload', {
-            method: 'POST',
-            body: form
-        });
-        
-        const uploadData = await upload.json();
-        const imageUrl = 'https://telegra.ph' + uploadData[0].src;
-        
-        // Use Pollinations image-to-image enhancement
-        const enhancePrompt = encodeURIComponent('high quality, 4k resolution, sharp details, enhanced, professional photography, ultra HD, crystal clear');
-        const pollinationsUrl = `https://image.pollinations.ai/prompt/${enhancePrompt}?width=2048&height=2048&seed=${Date.now()}&nologo=true&enhance=true&model=flux`;
-        
-        const enhancedResponse = await fetch(pollinationsUrl);
-        const enhancedBuffer = await enhancedResponse.buffer();
-        
+        const sharp = require('sharp');
+        const meta = await sharp(media).metadata();
+        const targetW = Math.min((meta.width || 1024) * 2, 2560);
+        const enhancedBuffer = await sharp(media)
+            .rotate()
+            .resize({ width: targetW, withoutEnlargement: false, kernel: 'lanczos3' })
+            .normalise()
+            .modulate({ brightness: 1.05, saturation: 1.25, hue: 0 })
+            .gamma(1.1)
+            .sharpen({ sigma: 1.2, m1: 1.0, m2: 2.0 })
+            .jpeg({ quality: 94, mozjpeg: true })
+            .toBuffer();
         await bad.sendMessage(m.chat, {
             image: enhancedBuffer,
-            caption: '✨ *ɪᴍᴀɢᴇ ᴇɴʜᴀɴᴄᴇᴅ*\n\n📊 ʀᴇsᴏʟᴜᴛɪᴏɴ: 2048x2048\n🎨 ǫᴜᴀʟɪᴛʏ: ᴜʟᴛʀᴀ ʜᴅ\n⚡ ᴘʀᴏᴄᴇssᴇᴅ ʙʏ: ᴘᴏʟʟɪɴᴀᴛɪᴏɴs ᴀɪ'
+            caption: '✨ *IMAGE ENHANCED (HDR)*\n\nResolution: ' + targetW + 'px wide\nHDR, 2x upscale, sharpen, color boost'
+        }, { quoted: m });
+        await bad.sendMessage(m.chat, {
+            document: enhancedBuffer, mimetype: 'image/jpeg', fileName: 'sigma-enhanced-hdr.jpg',
+            caption: '📄 Full quality enhanced file'
         }, { quoted: m });
         
     } catch (error) {
