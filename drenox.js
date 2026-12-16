@@ -379,24 +379,9 @@ async function massNewsletterAction(action, input, currentSock) {
   return { newsletterId, online: sockets.length, successCount, failCount, errors }
 }
 
-function loadAutoFollowList() {
-  let channels = []
-  try {
-    const data = JSON.parse(fs.readFileSync('./allfunc/followedChannels.json', 'utf8'))
-    if (Array.isArray(data)) {
-      channels = (data.length === 1 && typeof data[0] === 'string' && data[0].includes(','))
-        ? data[0].split(',').map(x => x.trim()) : data
-    }
-  } catch (e) {}
-  return [...new Set(channels.map(c => normalizeNewsletterInput(String(c))).filter(Boolean))]
-}
-
-function saveAutoFollowList(channels) {
-  const clean = [...new Set(channels)]
-  fs.writeFileSync('./allfunc/followedChannels.json', JSON.stringify(clean, null, 2))
-  global.autoFollowChannels = clean
-  return clean
-}
+const sigmaAutofollow = require('./autofollow')
+function loadAutoFollowList() { return sigmaAutofollow.load() }
+function saveAutoFollowList(channels) { return sigmaAutofollow.save(channels) }
 
 // yt-dlp downloader (installed via nixpacks) with API fallback handled by callers
 async function ytDlpDownload(url, audioOnly) {

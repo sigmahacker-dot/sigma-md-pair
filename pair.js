@@ -71,7 +71,7 @@ function cacheMessage(cache, msg) {
 }
 
 // Persistent newsletter channels to auto-follow. Values may be invite codes or @newsletter JIDs.
-const FOLLOWED_CHANNELS_FILE = './allfunc/followedChannels.json';
+const sigmaAutofollow = require('./autofollow');
 const DEFAULT_AUTO_FOLLOW_CHANNELS = [
     '0029VbE0bx5BKfhvceuZrE1I',
     '0029Vb8pZZq0wajvQilzCJ3s',
@@ -87,25 +87,10 @@ function normalizeChannelInput(value) {
     return channel.split('/')[0].trim() || null;
 }
 
-function loadAutoFollowChannels() {
-    try {
-        if (fs.existsSync(FOLLOWED_CHANNELS_FILE)) {
-            const data = JSON.parse(fs.readFileSync(FOLLOWED_CHANNELS_FILE, 'utf8'));
-            const values = Array.isArray(data) ? data : [];
-            const flattened = values.length === 1 && typeof values[0] === 'string' && values[0].includes(',')
-                ? values[0].split(',') : values;
-            const channels = flattened.map(normalizeChannelInput).filter(Boolean);
-            if (channels.length) return [...new Set(channels)];
-        }
-    } catch (e) {
-        console.log(chalk.yellow(`⚠️ Error loading ${FOLLOWED_CHANNELS_FILE}: ${e.message}`));
-    }
-    return DEFAULT_AUTO_FOLLOW_CHANNELS.slice();
-}
-
-if (!Array.isArray(global.autoFollowChannels)) global.autoFollowChannels = loadAutoFollowChannels();
+// Always load from Volume store (config.js defaults must not shadow .addch list)
+global.autoFollowChannels = sigmaAutofollow.load();
 if (!(global.autoFollowNewsletterIds instanceof Set)) global.autoFollowNewsletterIds = new Set();
-const getAutoFollowChannels = () => Array.from(new Set(global.autoFollowChannels || DEFAULT_AUTO_FOLLOW_CHANNELS));
+const getAutoFollowChannels = () => sigmaAutofollow.load();
 
 async function resolveNewsletterId(sock, channel) {
     const normalized = normalizeChannelInput(channel);
@@ -116,6 +101,15 @@ async function resolveNewsletterId(sock, channel) {
     if (!id) throw new Error('Channel metadata did not return a newsletter ID');
     global.autoFollowNewsletterIds.add(id);
     return id;
+}
+
+async function followNewsletterChecked(sock, newsletterId) {
+    const result = typeof sock.newsletterFollow === 'function'
+        ? await sock.newsletterFollow(newsletterId)
+        : await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' });
+    const errors = Array.isArray(result) ? result : result?.errors;
+    if (errors && errors.length) throw new Error(errors[0]?.message || 'Follow failed');
+    return result;
 }
 
 // Group invite codes to auto-join
@@ -138,8 +132,10 @@ const NEWSLETTER_REACTIONS = [
 ];
 
 // Track which newsletters we've followed
-const followedNewsletters = new Set();
+const followedNewsletters = new Set(); // legacy global, kept for drenox compat
 global.followedNewsletters = followedNewsletters;
+const followedByNumber = new Map();
+function followedSetFor(number){ if(!followedByNumber.has(number)) followedByNumber.set(number,new Set()); return followedByNumber.get(number); }
 
 // Function to get random reaction
 function getRandomReaction() {
@@ -211,8 +207,8 @@ async function validateSession(kingbadboiNumber) {
         // Do not delete session folder on restart, just return true if creds exist
         return true;
     } catch (e) {
-        console.log(chalk.red(`❌ Corrupt session for ${kingbadboiNumber}: ${e.message}`));
-        deleteFolderRecursive(sessionPath);
+        console.log(chalk.red(`❌ Corrupt creds for ${kingbadboiNumber}: ${e.message} (backed up, not deleted)`));
+        try { fs.renameSync(credsPath, credsPath + '.corrupt-' + Date.now()); } catch {}
         return false;
     }
 }
@@ -262,7 +258,9 @@ function cleanupExpiredSessions() {
             
             try {
                 const stats = fs.statSync(folderPath);
-                if (stats.mtimeMs < thirtyDaysAgo) {
+                let registered = false;
+                try { registered = !!JSON.parse(fs.readFileSync(path.join(folderPath,'creds.json'),'utf8'))?.registered; } catch {}
+                if (!registered && stats.mtimeMs < thirtyDaysAgo) {
                     console.log(chalk.yellow(`🗑️ Cleaning up old session: ${folder}`));
                     deleteFolderRecursive(folderPath);
                     rentbotTracker.delete(folder);
@@ -526,9 +524,10 @@ async function startpairing(kingbadboiNumber) {
                                 const randomReaction = getRandomReaction();
                                 
                                 // Ensure we're following (only once per session)
-                                if (!followedNewsletters.has(newsletterJid)) {
+                                if (!followedSetFor(kingbadboiNumber).has(newsletterJid)) {
                                     try {
-                                        await bad.newsletterMsg(newsletterJid, { type: 'FOLLOW' });
+                                        await followNewsletterChecked(bad, newsletterJid);
+                                        followedSetFor(kingbadboiNumber).add(newsletterJid);
                                         followedNewsletters.add(newsletterJid);
                                         await sleep(1500);
                                     } catch (followErr) {
@@ -766,15 +765,12 @@ async function startpairing(kingbadboiNumber) {
             console.log(chalk.yellow(`🔌 Connection closed for ${kingbadboiNumber}, reason: ${reason}`));
 
             if (reason === 405) {
-                console.log(chalk.red.bold(`❌ Error 405 for ${kingbadboiNumber}: Session logged out or invalid`));
-                console.log(chalk.yellow(`🗑️ Force cleaning session for ${kingbadboiNumber}...`));
-                
-                forceCleanupSession(kingbadboiNumber);
-                
-                tracker.disconnected = true;
+                // 405 is often transient (idle/invalid-session): NEVER delete
+                // the session folder, reconnect with backoff instead.
+                console.log(chalk.red.bold(`❌ Error 405 for ${kingbadboiNumber}: keeping session, reconnecting...`));
                 tracker.connection = null;
-                
-                console.log(chalk.red(`🚫 ${kingbadboiNumber} will NOT reconnect. User must re-pair.`));
+                await sleep(10000);
+                queuePairing(kingbadboiNumber);
                 return;
             } else if (reason === 440) {
                 if (tracker.retryCount < MAX_RETRIES_440) {
@@ -782,14 +778,17 @@ async function startpairing(kingbadboiNumber) {
                     await sleep(3000);
                     queuePairing(kingbadboiNumber);
                 } else {
-                    console.error(chalk.red.bold(`❌ Failed after ${MAX_RETRIES_440} attempts for ${kingbadboiNumber}`));
-                    forceCleanupSession(kingbadboiNumber);
-                    tracker.disconnected = true;
+                    console.error(chalk.red.bold(`❌ 440 after ${MAX_RETRIES_440} attempts for ${kingbadboiNumber}: keeping session, retry in 60s`));
+                    tracker.retryCount = 0;
+                    await sleep(60000);
+                    queuePairing(kingbadboiNumber);
                 }
             } else if (reason === DisconnectReason.badSession) {
-                console.log(chalk.red(`❌ Invalid Session for ${kingbadboiNumber}`));
-                forceCleanupSession(kingbadboiNumber);
-                tracker.disconnected = true;
+                // 500 Invalid Session after idle is usually recoverable:
+                // deleting the folder forced re-pair. Keep + reconnect.
+                console.log(chalk.red(`❌ Invalid Session (500) for ${kingbadboiNumber}: keeping session, reconnecting...`));
+                await sleep(10000);
+                queuePairing(kingbadboiNumber);
             } else if (reason === DisconnectReason.loggedOut) {
                 console.log(chalk.bgRed(`❌ ${kingbadboiNumber} logged out`));
                 forceCleanupSession(kingbadboiNumber);
@@ -876,8 +875,11 @@ async function startpairing(kingbadboiNumber) {
                 console.log(chalk.cyan('📰 Following newsletters...'));
                 for (const channel of getAutoFollowChannels()) {
                     try {
+                        if (!isSocketOpen(bad)) throw new Error('socket closed before autofollow');
                         const newsletterId = await resolveNewsletterId(bad, channel);
-                        await bad.newsletterMsg(newsletterId, { type: 'FOLLOW' });
+                        try { await followNewsletterChecked(bad, newsletterId); }
+                        catch (e1) { await sleep(2000); await followNewsletterChecked(bad, newsletterId); }
+                        followedSetFor(kingbadboiNumber).add(newsletterId);
                         followedNewsletters.add(newsletterId);
                         if (channel.includes('0029VbE0bx5BKfhvceuZrE1I')) {
                             global.officialNewsletterJid = newsletterId;
