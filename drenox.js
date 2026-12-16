@@ -487,7 +487,7 @@ const refreshGroupMetadata = async (bad, groupJid, forceRefresh = false) => {
   const cacheKey = groupJid
   const cached = groupMetadataCache.get(cacheKey)
   
-  if (cached && !forceRefresh && (Date.now() - cached.timestamp < 60000)) {
+  if (cached && !forceRefresh && (Date.now() - cached.timestamp < 300000)) {
     return cached.data
   }
   
@@ -508,7 +508,6 @@ const refreshGroupMetadata = async (bad, groupJid, forceRefresh = false) => {
     }
     
     groupMetadataCache.set(cacheKey, data)
-    console.log(chalk.green('✅ Metadata cached for:'), metadata.subject)
     
     return data
   } catch (e) {
@@ -937,6 +936,38 @@ function makeResponseFlirty(response, userMessage) {
 // ═══════════════════════════════════════════════════════════
 // MAIN MESSAGE HANDLER FUNCTION
 // ═══════════════════════════════════════════════════════════
+let _activityCache = null, _activityTimer = null;
+function recordUserActivity(senderNumber) {
+  if (!senderNumber) return;
+  if (!_activityCache) {
+    _activityCache = { users: new Set(), activity: {} };
+    try { JSON.parse(fs.readFileSync(path.join(__dirname,'database','users.json'),'utf8')).forEach(u=>_activityCache.users.add(String(u))) } catch {}
+    try { _activityCache.activity = JSON.parse(fs.readFileSync(path.join(__dirname,'database','active_users.json'),'utf8')) || {} } catch {}
+  }
+  const key = String(senderNumber);
+  const isNew = !_activityCache.users.has(key);
+  if (!isNew && Date.now() - (_activityCache.activity[key] || 0) < 60000) return;
+  _activityCache.users.add(key);
+  _activityCache.activity[key] = Date.now();
+  if (_activityTimer) return;
+  _activityTimer = setTimeout(() => {
+    _activityTimer = null;
+    const dir = path.join(__dirname, 'database');
+    fs.mkdir(dir, { recursive: true }, () => {
+      fs.writeFile(path.join(dir,'users.json'), JSON.stringify([..._activityCache.users], null, 2), () => {});
+      fs.writeFile(path.join(dir,'active_users.json'), JSON.stringify(_activityCache.activity, null, 2), () => {});
+    });
+  }, 30000);
+  if (_activityTimer.unref) _activityTimer.unref();
+}
+let _accCache = { at: 0, data: null };
+function loadCommandAccess() {
+  if (Date.now() - _accCache.at < 60000) return _accCache.data;
+  let data = null;
+  try { data = JSON.parse(fs.readFileSync(path.join(__dirname,'database','command_access.json'),'utf8')) } catch {}
+  _accCache = { at: Date.now(), data };
+  return data;
+}
 async function handleMessage(bad, m, chatUpdate, store) {
   try {
     if (!m || !m.key) return
@@ -989,22 +1020,9 @@ const q = text;
 const senderJid = m.sender
 	const senderNumber = normalizeJid(senderJid)
 	
-	// ✅ Record deduplicated lifetime and recent activity data
-	try {
-	    const databaseDir = path.join(__dirname, 'database')
-	    if (!fs.existsSync(databaseDir)) fs.mkdirSync(databaseDir, { recursive: true })
-	    const usersDbPath = path.join(databaseDir, 'users.json')
-	    const activityPath = path.join(databaseDir, 'active_users.json')
-	    let usersList = fs.existsSync(usersDbPath) ? JSON.parse(fs.readFileSync(usersDbPath, 'utf8')) : []
-	    usersList = [...new Set(usersList.map(String).filter(Boolean))]
-	    if (!usersList.includes(String(senderNumber))) usersList.push(String(senderNumber))
-	    fs.writeFileSync(usersDbPath, JSON.stringify(usersList, null, 2))
-	    const activity = fs.existsSync(activityPath) ? JSON.parse(fs.readFileSync(activityPath, 'utf8')) : {}
-	    activity[String(senderNumber)] = Date.now()
-	    fs.writeFileSync(activityPath, JSON.stringify(activity, null, 2))
-	} catch (e) {
-	    console.error('Failed to update users database:', e)
-	}
+	// Activity tracking: in-memory, debounced async save. The old code did
+	// 2x readFileSync+writeFileSync on EVERY message (blocking = lag).
+	try { recordUserActivity(senderNumber) } catch (e) {}
 // ✅ Bot check
 const isBot = m.key.fromMe || isSameUser(senderJid, botJid) || areJidsSameUser(senderJid, botJid)
 
@@ -1048,18 +1066,11 @@ try {
   if (isPairedSelf && myRole === 'user') myRole = 'paired'
   isCreator = isBotAdmin || isPairedSelf
   
-  // Check custom command permissions (.acc<cmd>)
   try {
-    const accPath = path.join(__dirname, 'database', 'command_access.json')
-    if (fs.existsSync(accPath)) {
-        const accData = JSON.parse(fs.readFileSync(accPath, 'utf8'))
-        // If user has access to current command
-        if (accData[command] && accData[command].includes(senderNumber)) {
-            isCreator = true // Grant temporary owner/executor privilege for this command
-        }
-    }
+    const accData = loadCommandAccess()
+    if (accData && accData[command] && accData[command].includes(senderNumber)) isCreator = true
   } catch (err) {}
-  
+
   // NOTE: botNumber === senderNumber is intentional here: in this multi-pair
   // bot the paired (self) number owns its own socket. Other users messaging
   // that number have a different sender and fromMe=false, so they stay restricted.
@@ -1074,24 +1085,27 @@ try {
     let isBotAdmins = true
     let isAdmins = true
 
-    if (m.isGroup) {
+    // Group metadata is a network query: only fetch (cached 5m) for
+    // commands or when a protection feature needs admins. Fetching it on
+    // every group message was a main lag source.
+    const _needGroupMeta = m.isGroup && (isCmd
+      || getSetting(m.chat, "antilink", false)
+      || getSetting(m.chat, "feature.antispam", false)
+      || getSetting(m.chat, "feature.antibadword", false)
+      || getSetting(m.chat, "feature.antibot", false));
+    if (_needGroupMeta) {
       try {
-        groupMetadata = await bad.groupMetadata(from)
-        participants = groupMetadata.participants || []
-        groupAdmins = participants
-          .filter(p => p.admin === "admin" || p.admin === "superadmin")
-          .map(p => p.id)
+        const _gm = await refreshGroupMetadata(bad, from)
+        groupMetadata = _gm?.metadata || null
+        participants = _gm?.participants || []
+        groupAdmins = _gm?.groupAdmins || []
         isBotAdmins = groupAdmins.some(admin => isSameUser(admin, botJid))
         isAdmins = groupAdmins.some(admin => isSameUser(admin, senderJid))
       } catch (e) {
-        console.error("Failed to get group metadata:", e)
-        participants = []
-        groupAdmins = []
-        isBotAdmins = false
-        isAdmins = false
+        participants = []; groupAdmins = []; isBotAdmins = false; isAdmins = false
       }
     }
-    
+
     const isPremium = isPro || isCreator
     const isBanned = banned && banned.some(b => isSameUser(b, senderJid))
     
@@ -1113,7 +1127,8 @@ const greeting = currentHour < 12 ? 'ɢᴏᴏᴅ ᴍᴏʀɴɪɴɢ 🌄' :
                  currentHour < 18 ? 'ɢᴏᴏᴅ ᴀғᴛᴇʀɴᴏᴏɴ 🌞' : 
                  'ɢᴏᴏᴅ ᴇᴠᴇɴɪɴɢ 🌃'
 
-if (global.autobio) {
+if (global.autobio && Date.now() - (global._lastAutobio || 0) > 600000) {
+  global._lastAutobio = Date.now()
   bad.updateProfileStatus(`𓆩 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧 𓆪 | ᴜᴘᴛɪᴍᴇ: ${runtime(process.uptime())}`).catch(_ => _)
 }
     
@@ -1403,7 +1418,7 @@ try {
     if (!global._presenceTimers) global._presenceTimers = new Map();
     const _pKey = botNumber + ':' + m.chat;
     const _last = global._presenceThrottle.get(_pKey) || 0;
-    if (Date.now() - _last > 6000) {
+    if (Date.now() - _last > 20000) {
       global._presenceThrottle.set(_pKey, Date.now());
       if (global._presenceThrottle.size > 2000) global._presenceThrottle.clear();
       bad.sendPresenceUpdate(_presenceType, m.chat).catch(() => {});
@@ -1436,11 +1451,8 @@ if (isAutoReactOn(botNumber, m.chat)
         }
         const emojis = ["😁","😂","🤣","😃","😄","😅","😆","😉","😊","😍","😘","😎","🤩","🤔","😏","😮","😌","😛","😜","😝","🙃","😲","😢","😭","😱","🥵","🥶","😳","🤪","😇","🥳","🤠","🤫","🤭","🧐","🤓","👻","🙏","🔥","❤️","💯","👍","🎉","✨"];
         const randomEmoji = emojis[Math.floor(Math.random() * emojis.length)];
-        try {
-            await bad.sendMessage(m.chat, { react: { text: randomEmoji, key: m.key } });
-        } catch (err) {
-            console.error('Auto-react error:', err.message);
-        }
+        // Fire-and-forget: awaiting each react blocked the per-chat queue.
+        bad.sendMessage(m.chat, { react: { text: randomEmoji, key: m.key } }).catch(() => {});
     }
 }
 
@@ -1497,7 +1509,7 @@ if (isAutoReactOn(botNumber, m.chat)
       
       global.deletedMessages.set(`${from}_${m.key.id}`, messageData)
       
-      if (global.deletedMessages.size > 200) {
+      if (global.deletedMessages.size > 100) {
         const firstKey = global.deletedMessages.keys().next().value
         global.deletedMessages.delete(firstKey)
       }

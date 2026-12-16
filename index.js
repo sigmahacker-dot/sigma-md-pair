@@ -43,7 +43,14 @@ function saveVisitorData() {
 }
 
 // Real paired stats: registered sessions on disk + sockets online right now. No random numbers.
+let _statsCache = { at: 0, data: null };
 function getPairedStats() {
+    if (_statsCache.data && Date.now() - _statsCache.at < 10000) return _statsCache.data;
+    const data = computePairedStats();
+    _statsCache = { at: Date.now(), data };
+    return data;
+}
+function computePairedStats() {
     let totalSessions = 0, paired = 0;
     try {
         if (fs.existsSync(PAIRING_DIR)) {
@@ -169,7 +176,7 @@ io.on('connection', (socket) => {
     });
 });
 
-setInterval(emitStats, 5000);
+setInterval(() => { if (io.sockets.sockets.size) emitStats(); }, 15000);
 
 // Listen for global pairing events
 if (global.pairEvents) {

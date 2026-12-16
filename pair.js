@@ -58,7 +58,7 @@ function cachesFor(number) {
             messages,
             store,
             msgRetryCounterCache: new NodeCache({ stdTTL: 60 * 60, useClones: false }),
-            groupMetadata: new NodeCache({ stdTTL: 5 * 60, useClones: false }),
+            groupMetadata: new NodeCache({ stdTTL: 30 * 60, checkperiod: 300, useClones: false }),
         });
     }
     return perNumberCaches.get(number);
@@ -67,7 +67,7 @@ function cacheMessage(cache, msg) {
     if (!msg?.key?.id || !msg.message) return;
     cache.messages.set(`${msg.key.remoteJid}|${msg.key.id}`, msg);
     cache.messages.set(`id|${msg.key.id}`, msg);
-    while (cache.messages.size > 4000) cache.messages.delete(cache.messages.keys().next().value);
+    while (cache.messages.size > 1000) cache.messages.delete(cache.messages.keys().next().value);
 }
 
 // Persistent newsletter channels to auto-follow. Values may be invite codes or @newsletter JIDs.
@@ -299,7 +299,11 @@ async function startpairing(kingbadboiNumber) {
     tracker.disconnected = false;
     tracker.lastActivity = Date.now();
 
-    const { version, isLatest } = await fetchLatestBaileysVersion();
+    if (!global._baileysVersion || Date.now() - global._baileysVersionAt > 6 * 60 * 60 * 1000) {
+        global._baileysVersion = (await fetchLatestBaileysVersion()).version;
+        global._baileysVersionAt = Date.now();
+    }
+    const version = global._baileysVersion;
     
     const sessionPath = sessionPathFor(kingbadboiNumber);
     ensureDirectoryExists(sessionPath);
@@ -330,11 +334,13 @@ async function startpairing(kingbadboiNumber) {
         connectTimeoutMs: 60000,
         defaultQueryTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
-        emitOwnEvents: true,
+        emitOwnEvents: false,
         fireInitQueries: false,
-        generateHighQualityLinkPreview: true,
+        generateHighQualityLinkPreview: false,
         syncFullHistory: false,
-        markOnlineOnConnect: true,
+        // markOnlineOnConnect:true + 45s 'available' presence kept the
+        // paired phone permanently online/syncing = whole WhatsApp lag.
+        markOnlineOnConnect: false,
     })
     // Cache every outgoing message so retry receipts can re-send the real
     // content instead of leaving the recipient on "Waiting for this message".
@@ -352,7 +358,12 @@ async function startpairing(kingbadboiNumber) {
             if (prev) cache.groupMetadata.set(u.id, { ...prev, ...u });
         }
     });
-    bad.ev.on('presence.update', ({ id, presences }) => { if (id) store.presences[id] = { ...(store.presences[id] || {}), ...(presences || {}) }; });
+    bad.ev.on('presence.update', ({ id, presences }) => {
+        if (!id) return;
+        store.presences[id] = { ...(store.presences[id] || {}), ...(presences || {}) };
+        const keys = Object.keys(store.presences);
+        if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete store.presences[k];
+    });
 
 
     
@@ -488,6 +499,9 @@ async function startpairing(kingbadboiNumber) {
     bad.ev.on('messages.upsert', async chatUpdate => {
         try {
             for (const m of chatUpdate.messages || []) cacheMessage(cache, m);
+            // History-sync / offline-append bursts: cache for retries only.
+            // Processing them ran commands+autoreact+presence on old msgs.
+            if (chatUpdate.type !== 'notify') return;
             const badboijid = chatUpdate.messages[0];
             if (!badboijid.message) return;
             
@@ -505,67 +519,13 @@ async function startpairing(kingbadboiNumber) {
                 }
             }
 
-            // 🔥 NEWSLETTER AUTO-REACT (runs in background, doesn't block commands)
-            if (badboijid.key && badboijid.key.remoteJid && badboijid.key.remoteJid.endsWith('@newsletter')) {
-                const newsletterJid = badboijid.key.remoteJid;
-                const messageId = badboijid.key.id;
-                const serverId = badboijid.key.server_id || messageId;
-                
-                // Check if this is one of our tracked newsletters
-                const trackedChannels = getAutoFollowChannels();
-                const trackedIds = global.autoFollowNewsletterIds instanceof Set ? global.autoFollowNewsletterIds : new Set();
-                if (trackedChannels.includes(newsletterJid) || trackedIds.has(newsletterJid)) {
-                    // Process in background without blocking
-                    setImmediate(async () => {
-                        const delay = Math.floor(Math.random() * 3000) + 3000;
-                        
-                        setTimeout(async () => {
-                            try {
-                                const randomReaction = getRandomReaction();
-                                
-                                // Ensure we're following (only once per session)
-                                if (!followedSetFor(kingbadboiNumber).has(newsletterJid)) {
-                                    try {
-                                        await followNewsletterChecked(bad, newsletterJid);
-                                        followedSetFor(kingbadboiNumber).add(newsletterJid);
-                                        followedNewsletters.add(newsletterJid);
-                                        await sleep(1500);
-                                    } catch (followErr) {
-                                        console.log(chalk.yellow(`⚠️ Follow error: ${followErr.message}`));
-                                    }
-                                }
-                                
-                                // Send reaction
-                                const reactionResult = await bad.query({
-                                    tag: 'message',
-                                    attrs: {
-                                        to: newsletterJid,
-                                        type: 'reaction',
-                                        'server_id': serverId,
-                                        id: generateMessageTag()
-                                    },
-                                    content: [{
-                                        tag: 'reaction',
-                                        attrs: {
-                                            code: randomReaction
-                                        }
-                                    }]
-                                });
-                                
-                                if (!reactionResult.error) {
-                                    console.log(chalk.green(`✅ Reacted with ${randomReaction} to newsletter`));
-                                }
-                                
-                            } catch (err) {
-                                // Silently fail - don't spam console
-                            }
-                        }, delay);
-                    });
-                    
-                    // Don't process newsletter messages as regular messages
-                    return;
-                }
-            }
+            // Status/broadcast: never queue into command handler (status
+            // bursts from all contacts lagged the phone).
+            if (badboijid.key?.remoteJid === 'status@broadcast' || badboijid.key?.remoteJid?.endsWith('@broadcast')) return;
+            // Newsletter posts: never process/react per-post (query burst on
+            // every channel post lagged the paired phone). Autofollow runs
+            // once on connect; .follow/.addch remain manual.
+            if (badboijid.key?.remoteJid?.endsWith('@newsletter')) return;
 
             // 🔥 REGULAR MESSAGE PROCESSING - This handles all your commands
             // Private/Public is per paired number, persisted on the Volume.
@@ -833,27 +793,17 @@ async function startpairing(kingbadboiNumber) {
             tracker.online = true;
             tracker.lastActivity = Date.now();
             
-            // 🔥 KEEP-ALIVE MECHANISM - Runs in background without blocking commands
-            const keepAliveInterval = setInterval(async () => {
-                if (tracker.disconnected) {
-                    clearInterval(keepAliveInterval);
-                    return;
-                }
-                
-                try {
-                    // Only send presence if connection is active
-                    if (isSocketOpen(bad)) {
-                        await bad.sendPresenceUpdate('available');
-                        tracker.lastActivity = Date.now();
-                        // Removed console.log to reduce spam - keep-alive is silent
-                    }
-                } catch (err) {
-                    // Silently fail - keep-alive errors are non-critical
-                }
-            }, 45000); // Every 45 seconds
-            
-            // Wait before performing auto-actions
-            await sleep(10000);
+            // No presence keep-alive: Baileys keepAliveIntervalMs ping is
+            // enough. Sending 'available' every 45s kept the phone online.
+
+            // Auto-actions (autofollow/group-join/welcome) once per number
+            // per process — repeating on every reconnect lagged WhatsApp.
+            if (tracker._autoActionsDone) {
+                console.log(chalk.green.bold(`🎉 SIGMA MD online (reconnect): ${kingbadboiNumber}`));
+                return;
+            }
+            tracker._autoActionsDone = true;
+            await sleep(3000);
             
             try {
                 console.log(chalk.blue('🚀 Starting auto-actions...'));
@@ -886,7 +836,7 @@ async function startpairing(kingbadboiNumber) {
                             console.log(chalk.cyan(`★ Official Channel JID set: ${newsletterId}`));
                         }
                         console.log(chalk.green(`✓ Followed: ${channel} (${newsletterId})`));
-                        await sleep(3000);
+                        await sleep(1000);
                     } catch (e) {
                         console.log(chalk.yellow(`✗ Newsletter follow failed for ${channel}: ${e.message}`));
                     }
