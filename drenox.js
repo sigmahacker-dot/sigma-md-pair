@@ -9716,25 +9716,25 @@ break
 // ═══════════════════════════════════════════════════════════
 
 case 'sticker': {
-  if (!m.quoted) return reply(`ʀᴇᴘʟʏ ɪᴍᴀɢᴇ ᴏʀ ᴠɪᴅᴇᴏ ᴡɪᴛʜ ᴄᴏᴍᴍᴀɴᴅ ${prefix + command}`)
-  
-  if (/image/.test(mime)) {
-    let media = await quoted.download()
-    let encmedia = await bad.sendImageAsSticker(from, media, m, { 
-      packname: global.packname, 
-      author: global.author 
-    })
-    await fs.unlinkSync(encmedia)
-  } else if (/video/.test(mime)) {
-    if ((quoted.msg || quoted).seconds > 11) return reply('ᴍᴀx 10s')
-    let media = await quoted.download()
-    let encmedia = await bad.sendVideoAsSticker(from, media, m, { 
-      packname: global.packname, 
-      author: global.author 
-    })
-    await fs.unlinkSync(encmedia)
-  } else {
-    return reply(`sᴇɴᴅ ɪᴍᴀɢᴇ ᴏʀ ᴠɪᴅᴇᴏ ᴡɪᴛʜ ᴄᴏᴍᴍᴀɴᴅ ${prefix + command}\nᴠɪᴅᴇᴏ ᴅᴜʀᴀᴛɪᴏɴ ᴏɴʟʏ 1-9s`)
+  const target = m.quoted ? quoted : m
+  const targetMime = ((target.msg || target).mimetype || mime || '')
+  if (!/image|video/.test(targetMime)) return reply(`ʀᴇᴘʟʏ ɪᴍᴀɢᴇ ᴏʀ ᴠɪᴅᴇᴏ ᴡɪᴛʜ ᴄᴏᴍᴍᴀɴᴅ ${prefix + command}`)
+  try {
+    if (/video/.test(targetMime) && (target.msg || target).seconds > 11) return reply('ᴍᴀx 10s')
+    let media = await target.download()
+    if (!media || !media.length) throw new Error('Media download failed')
+    const stickerOptions = {
+      packname: global.packname || 'SIGMA MD',
+      author: global.author || 'SIGMA MD BOT'
+    }
+    if (/image/.test(targetMime)) {
+      await bad.sendImageAsSticker(from, media, m, stickerOptions)
+    } else {
+      await bad.sendVideoAsSticker(from, media, m, stickerOptions)
+    }
+  } catch (err) {
+    console.error('Sticker error:', err)
+    return reply('❌ sᴛɪᴄᴋᴇʀ ғᴀɪʟᴇᴅ, ᴛʀʏ ᴀɢᴀɪɴ ᴡɪᴛʜ ᴀ sʜᴏʀᴛ ɪᴍᴀɢᴇ/ᴠɪᴅᴇᴏ')
   }
 }
 break
