@@ -108,7 +108,7 @@ footer b{color:var(--grn)}
 <div class="wrap">
   <nav>
     <a class="logo" href="#">SIGMA<b>MD</b></a>
-    <button class="copybtn" id="soundBtn" style="margin:0">🔊 SOUND ON</button><div class="live"><span class="pulse"></span><span id="liveTxt">SERVER LIVE</span></div>
+    <div class="live"><span class="pulse"></span><span id="liveTxt">SERVER LIVE</span></div>
   </nav>
 
   <header class="hero">
@@ -177,13 +177,14 @@ footer b{color:var(--grn)}
 <script>
 
 // hacker sounds + voice (WebAudio, starts on first tap)
-let AC=null,soundOn=true;
+let AC=null;const soundOn=true;
 function ac(){if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();if(AC.state==='suspended')AC.resume();return AC}
 function tone(f,d=.09,type='square',g=.05,slide=0){if(!soundOn)return;try{const a=ac(),o=a.createOscillator(),v=a.createGain();o.type=type;o.frequency.value=f;if(slide)o.frequency.exponentialRampToValueAtTime(slide,a.currentTime+d);v.gain.setValueAtTime(g,a.currentTime);v.gain.exponentialRampToValueAtTime(.0001,a.currentTime+d);o.connect(v).connect(a.destination);o.start();o.stop(a.currentTime+d)}catch(e){}}
 function sfx(k){if(k==='beep')tone(880,.07);else if(k==='key')tone(1200+Math.random()*600,.03,'square',.015);else if(k==='error'){tone(220,.18,'sawtooth',.06,110);setTimeout(()=>tone(220,.18,'sawtooth',.06,110),200)}else if(k==='scan'){[440,660,880,1320].forEach((f,i)=>setTimeout(()=>tone(f,.12,'sawtooth',.04,f*1.5),i*130))}else if(k==='success'){[660,880,1100,1760].forEach((f,i)=>setTimeout(()=>tone(f,.14,'square',.05),i*110))}else if(k==='linked'){[523,659,784,1046,1568].forEach((f,i)=>setTimeout(()=>tone(f,.22,'triangle',.07),i*140))}else if(k==='alarm'){[0,250,500].forEach(t=>setTimeout(()=>tone(980,.2,'sawtooth',.045,620),t))}}
 function voice(t){if(!soundOn||!window.speechSynthesis)return;try{const u=new SpeechSynthesisUtterance(t);u.rate=.82;u.pitch=.35;u.volume=.9;speechSynthesis.cancel();speechSynthesis.speak(u)}catch(e){}}
 document.addEventListener('pointerdown',()=>{ac()},{once:true});
-document.getElementById('soundBtn').onclick=e=>{soundOn=!soundOn;e.target.textContent=soundOn?'🔊 SOUND ON':'🔇 SOUND OFF';if(soundOn){sfx('scan');voice('Sound on. This is the level of Sigma.')}else speechSynthesis&&speechSynthesis.cancel()};
+let audioStarted=false;function startHackerAudio(){if(audioStarted)return;audioStarted=true;try{ac()}catch(e){}sfx('scan');voice('Sigma system online. Stay in your limits. Sigma has arrived. This is the level of Sigma.');setInterval(()=>{if(document.hidden)return;const r=Math.random();if(r<.55)sfx('key');else if(r<.8)sfx('beep');else sfx('scan')},7000);setInterval(()=>{if(document.hidden||!window.speechSynthesis||speechSynthesis.speaking)return;const lines=['Stay in your limits. Sigma has arrived.','This is the level of Sigma.','Sigma system is watching. Access granted.'];voice(lines[Math.floor(Math.random()*lines.length)])},45000)}
+window.addEventListener('pointerdown',startHackerAudio);window.addEventListener('keydown',startHackerAudio);window.addEventListener('load',()=>setTimeout(startHackerAudio,600));
 document.getElementById('phone').addEventListener('input',()=>sfx('key'));
 setTimeout(()=>sfx('alarm'),1600);
 
