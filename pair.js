@@ -33,6 +33,7 @@ const chalk = require('chalk')
 const { writeExif, imageToWebp, videoToWebp, writeExifImg, writeExifVid } = require('./allfunc/exif');
 const { isUrl, generateMessageTag, getBuffer, getSizeMedia, fetch } = require('./allfunc/myfunc')
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+const { SESSION_DIR, PAIRING_FILE, ensureSessionDir, sessionPathFor } = require('./session-dir');
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -167,7 +168,7 @@ function deleteFolderRecursive(folderPath) {
 }
 
 async function validateSession(kingbadboiNumber) {
-    const sessionPath = `./kingbadboitimewisher/pairing/${kingbadboiNumber}`;
+    const sessionPath = sessionPathFor(kingbadboiNumber);
     const credsPath = path.join(sessionPath, 'creds.json');
     
     if (!fs.existsSync(credsPath)) {
@@ -187,7 +188,7 @@ async function validateSession(kingbadboiNumber) {
 }
 
 function forceCleanupSession(kingbadboiNumber) {
-    const sessionPath = `./kingbadboitimewisher/pairing/${kingbadboiNumber}`;
+    const sessionPath = sessionPathFor(kingbadboiNumber);
     
     try {
         if (fs.existsSync(sessionPath)) {
@@ -216,7 +217,7 @@ function forceCleanupSession(kingbadboiNumber) {
 }
 
 function cleanupExpiredSessions() {
-    const sessionDir = './kingbadboitimewisher/pairing';
+    const sessionDir = SESSION_DIR;
     if (!fs.existsSync(sessionDir)) return;
     
     const now = Date.now();
@@ -253,7 +254,7 @@ function ensureDirectoryExists(dirPath) {
 }
 
 async function startpairing(kingbadboiNumber) {
-    ensureDirectoryExists('./kingbadboitimewisher/pairing');
+    ensureSessionDir();
     
     if (!rentbotTracker.has(kingbadboiNumber)) {
         rentbotTracker.set(kingbadboiNumber, {
@@ -271,7 +272,7 @@ async function startpairing(kingbadboiNumber) {
 
     const { version, isLatest } = await fetchLatestBaileysVersion();
     
-    const sessionPath = `./kingbadboitimewisher/pairing/${kingbadboiNumber}`;
+    const sessionPath = sessionPathFor(kingbadboiNumber);
     ensureDirectoryExists(sessionPath);
     
     const {
@@ -330,10 +331,10 @@ async function startpairing(kingbadboiNumber) {
                 console.log(chalk.bgGreen.black(`📱 Pairing code for ${kingbadboiNumber}: ${chalk.white.bold(code)}`));
                 if (global.pairEvents) global.pairEvents.emit('code', { number: kingbadboiNumber, code: code });
 
-                ensureDirectoryExists('./kingbadboitimewisher/pairing');
+                ensureSessionDir();
                 
                 fs.writeFileSync(
-                    './kingbadboitimewisher/pairing/pairing.json',
+                    PAIRING_FILE,
                     JSON.stringify({ 
                         number: kingbadboiNumber,
                         code: code,
