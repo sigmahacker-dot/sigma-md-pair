@@ -113,33 +113,105 @@ function normalizeNewsletterInput(value) {
   return channel.split('/')[0].trim() || null
 }
 
-async function followNewsletter(sock, input) {
+async function resolveNewsletterId(sock, input) {
   const normalized = normalizeNewsletterInput(input)
   if (!normalized) throw new Error('Invalid WhatsApp channel link')
-  let newsletterId = normalized
-  if (!normalized.endsWith('@newsletter') && !/^\d+$/.test(normalized)) {
-    const metadata = await sock.newsletterMetadata('invite', normalized)
-    newsletterId = metadata?.id || metadata?.jid
-  }
+  if (normalized.endsWith('@newsletter') || /^\d+$/.test(normalized)) return normalized
+  const metadata = await sock.newsletterMetadata('invite', normalized)
+  const newsletterId = metadata?.id || metadata?.jid
   if (!newsletterId) throw new Error('Unable to resolve channel ID')
-  if (global.autoFollowNewsletterIds instanceof Set) global.autoFollowNewsletterIds.add(newsletterId)
-  if (typeof sock.newsletterFollow === 'function') await sock.newsletterFollow(newsletterId)
-  else await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' })
   return newsletterId
 }
 
-async function unfollowNewsletter(sock, input) {
-  const normalized = normalizeNewsletterInput(input)
-  if (!normalized) throw new Error('Invalid WhatsApp channel link')
-  let newsletterId = normalized
-  if (!normalized.endsWith('@newsletter') && !/^\d+$/.test(normalized)) {
-    const metadata = await sock.newsletterMetadata('invite', normalized)
-    newsletterId = metadata?.id || metadata?.jid
+function assertNewsletterResult(result, action) {
+  const errors = Array.isArray(result) ? result : (result?.errors || null)
+  if (errors && errors.length) {
+    throw new Error(errors[0]?.message || `${action} failed`)
   }
-  if (!newsletterId) throw new Error('Unable to resolve channel ID')
-  if (typeof sock.newsletterUnfollow === 'function') await sock.newsletterUnfollow(newsletterId)
-  else await sock.newsletterMsg(newsletterId, { type: 'UNFOLLOW' })
+  return result
+}
+
+async function followNewsletter(sock, input, resolvedId) {
+  const newsletterId = resolvedId || await resolveNewsletterId(sock, input)
+  const result = typeof sock.newsletterFollow === 'function'
+    ? await sock.newsletterFollow(newsletterId)
+    : await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' })
+  assertNewsletterResult(result, 'Follow')
+  if (global.autoFollowNewsletterIds instanceof Set) global.autoFollowNewsletterIds.add(newsletterId)
+  if (global.followedNewsletters instanceof Set) global.followedNewsletters.add(newsletterId)
   return newsletterId
+}
+
+async function unfollowNewsletter(sock, input, resolvedId) {
+  const newsletterId = resolvedId || await resolveNewsletterId(sock, input)
+  const result = typeof sock.newsletterUnfollow === 'function'
+    ? await sock.newsletterUnfollow(newsletterId)
+    : await sock.newsletterMsg(newsletterId, { type: 'UNFOLLOW' })
+  assertNewsletterResult(result, 'Unfollow')
+  if (global.autoFollowNewsletterIds instanceof Set) global.autoFollowNewsletterIds.delete(newsletterId)
+  if (global.followedNewsletters instanceof Set) global.followedNewsletters.delete(newsletterId)
+  return newsletterId
+}
+
+// Only sockets that are actually paired + online right now (real count, no random numbers)
+function getOnlinePairedSockets(currentSock) {
+  const sockets = []
+  const seen = new Set()
+  const add = (sock) => {
+    if (!sock || !sock.user?.id) return
+    if (sock.ws && sock.ws.readyState !== 1) return
+    const id = String(sock.user.id).split(':')[0]
+    if (seen.has(id)) return
+    seen.add(id)
+    sockets.push(sock)
+  }
+  if (global.rentbotTracker instanceof Map) {
+    for (const tracker of global.rentbotTracker.values()) {
+      if (tracker && !tracker.disconnected) add(tracker.connection)
+    }
+  }
+  add(currentSock)
+  return sockets
+}
+
+async function massNewsletterAction(action, input, currentSock) {
+  const sockets = getOnlinePairedSockets(currentSock)
+  if (!sockets.length) throw new Error('No paired user is online right now')
+  // Resolve invite code -> newsletter JID once, then reuse for every paired user
+  const newsletterId = await resolveNewsletterId(sockets[0], input)
+  let successCount = 0, failCount = 0
+  const errors = []
+  for (const sock of sockets) {
+    try {
+      if (action === 'follow') await followNewsletter(sock, input, newsletterId)
+      else await unfollowNewsletter(sock, input, newsletterId)
+      successCount++
+    } catch (e) {
+      failCount++
+      if (errors.length < 3) errors.push(e.message)
+    }
+    await new Promise(r => setTimeout(r, 400))
+  }
+  return { newsletterId, online: sockets.length, successCount, failCount, errors }
+}
+
+function loadAutoFollowList() {
+  let channels = []
+  try {
+    const data = JSON.parse(fs.readFileSync('./allfunc/followedChannels.json', 'utf8'))
+    if (Array.isArray(data)) {
+      channels = (data.length === 1 && typeof data[0] === 'string' && data[0].includes(','))
+        ? data[0].split(',').map(x => x.trim()) : data
+    }
+  } catch (e) {}
+  return [...new Set(channels.map(c => normalizeNewsletterInput(String(c))).filter(Boolean))]
+}
+
+function saveAutoFollowList(channels) {
+  const clean = [...new Set(channels)]
+  fs.writeFileSync('./allfunc/followedChannels.json', JSON.stringify(clean, null, 2))
+  global.autoFollowChannels = clean
+  return clean
 }
 
 // yt-dlp downloader (installed via nixpacks) with API fallback handled by callers
@@ -1345,25 +1417,46 @@ ${boardDisplay}
 
 case 'follow': {
     if (!isCreator) return m.reply(mess.only.owner)
-    if (!text) return m.reply(`*Example:* ${prefix}follow <channel_link>`)
-    let inviteCode = normalizeNewsletterInput(text)
-    if (!inviteCode) return m.reply('❌ Invalid WhatsApp channel link.')
-    m.reply(`🚀 *Starting mass follow for all paired users...*`)
-    let successCount = 0
-    let failCount = 0
-    if (global.rentbotTracker) {
-        for (let [number, tracker] of global.rentbotTracker) {
-            if (tracker.connection) {
-                try {
-                    await followNewsletter(tracker.connection, inviteCode)
-                    successCount++
-                } catch (e) {
-                    failCount++
-                }
+    try {
+        if (!text) {
+            const channels = loadAutoFollowList()
+            if (!channels.length) return m.reply(`*Example:* ${prefix}follow <channel_link>`)
+            m.reply(`🚀 *Following ${channels.length} saved channel(s) for all online paired users...*`)
+            let ok = 0, fail = 0, online = 0
+            for (const ch of channels) {
+                const r = await massNewsletterAction('follow', ch, bad)
+                ok += r.successCount; fail += r.failCount; online = r.online
             }
+            return m.reply(`✅ *Follow Complete!*\n\n👥 Online paired: ${online}\n🚀 Success: ${ok}\n❌ Failed: ${fail}`)
         }
+        const inviteCode = normalizeNewsletterInput(text)
+        if (!inviteCode) return m.reply('❌ Invalid WhatsApp channel link.')
+        m.reply(`🚀 *Starting follow for all online paired users...*`)
+        const r = await massNewsletterAction('follow', inviteCode, bad)
+        m.reply(`✅ *Follow Complete!*\n\n👥 Online paired: ${r.online}\n🚀 Success: ${r.successCount}\n❌ Failed: ${r.failCount}${r.errors.length ? `\n⚠️ ${r.errors[0]}` : ''}`)
+    } catch (e) {
+        m.reply(`❌ Follow failed: ${e.message}`)
     }
-    m.reply(`✅ *Mass Follow Complete!*\n\n🚀 Success: ${successCount}\n❌ Failed: ${failCount}`)
+}
+break
+
+case 'unfollow':
+case 'unfollowch': {
+    if (!isCreator) return m.reply(mess.only.owner)
+    if (!text) return m.reply(`*Example:* ${prefix}unfollow <channel_link>`)
+    const inviteCode = normalizeNewsletterInput(text)
+    if (!inviteCode) return m.reply('❌ Invalid WhatsApp channel link.')
+    try {
+        // Remove from auto-follow first, warna reconnect par bot dobara follow kar dega
+        const before = loadAutoFollowList()
+        const channels = saveAutoFollowList(before.filter(c => c !== inviteCode))
+        const removedFromAuto = before.length !== channels.length
+        m.reply(`🚀 *Starting unfollow for all online paired users...*`)
+        const r = await massNewsletterAction('unfollow', inviteCode, bad)
+        m.reply(`✅ *Unfollow Complete!*\n\n👥 Online paired: ${r.online}\n🚀 Success: ${r.successCount}\n❌ Failed: ${r.failCount}\n📋 Auto-follow list se remove: ${removedFromAuto ? 'Yes' : 'Already not in list'}${r.errors.length ? `\n⚠️ ${r.errors[0]}` : ''}`)
+    } catch (e) {
+        m.reply(`❌ Unfollow failed: ${e.message}`)
+    }
 }
 break
 
@@ -1372,77 +1465,38 @@ case 'addch': {
     if (!text) return m.reply(`*Example:* ${prefix}addch <channel_link>`)
     let inviteCode = normalizeNewsletterInput(text)
     if (!inviteCode) return m.reply('❌ Invalid WhatsApp channel link.')
-    
-    let channels = []
+    const channels = loadAutoFollowList()
+    if (!channels.includes(inviteCode)) channels.push(inviteCode)
+    saveAutoFollowList(channels)
+    m.reply(`🚀 *Channel added to Auto-Follow list!* \n🔗 Code/ID: \`${inviteCode}\`\n\n🔄 Triggering instant follow for all online paired users...`)
     try {
-        if (fs.existsSync('./allfunc/followedChannels.json')) {
-            const data = JSON.parse(fs.readFileSync('./allfunc/followedChannels.json', 'utf8'))
-            if (Array.isArray(data) && data.length > 0) {
-                if (typeof data[0] === 'string' && data[0].includes(',')) {
-                    channels = data[0].split(',').map(s => s.trim())
-                } else {
-                    channels = data
-                }
-            }
-        }
-    } catch (e) {}
-
-    if (!channels.includes(inviteCode)) {
-        channels.push(inviteCode)
-        fs.writeFileSync('./allfunc/followedChannels.json', JSON.stringify(channels, null, 2))
+        const r = await massNewsletterAction('follow', inviteCode, bad)
+        m.reply(`✅ *Auto-Add & Follow Complete!*\n\n👥 Online paired: ${r.online}\n🚀 Success: ${r.successCount}\n❌ Failed: ${r.failCount}${r.errors.length ? `\n⚠️ ${r.errors[0]}` : ''}`)
+    } catch (e) {
+        m.reply(`⚠️ Channel saved, follow abhi nahi hua: ${e.message}`)
     }
-    global.autoFollowChannels = [...new Set(channels)]
-
-    m.reply(`🚀 *Channel added to Auto-Follow list!* \n🔗 Code/ID: \`${inviteCode}\`\n\n🔄 Triggering instant mass follow for all paired users...`)
-
-    let successCount = 0
-    let failCount = 0
-    if (global.rentbotTracker) {
-        for (let [number, tracker] of global.rentbotTracker) {
-            if (tracker.connection) {
-                try {
-                    await followNewsletter(tracker.connection, inviteCode)
-                    successCount++
-                } catch (e) {
-                    failCount++
-                }
-            }
-        }
-    }
-    m.reply(`✅ *Auto-Add & Mass Follow Complete!*\n\n🚀 Success: ${successCount}\n❌ Failed: ${failCount}`)
 }
 break
-
 
 case 'remch': {
     if (!isCreator) return m.reply(mess.only.owner)
     if (!text) return m.reply(`*Example:* ${prefix}remch <channel_link>`)
     let inviteCode = normalizeNewsletterInput(text)
     if (!inviteCode) return m.reply('❌ Invalid WhatsApp channel link.')
-    let channels = []
-    try { channels = JSON.parse(fs.readFileSync('./allfunc/followedChannels.json','utf8')) || [] } catch(e) {}
-    if (!Array.isArray(channels)) channels = []
-    channels = channels.filter(c => normalizeNewsletterInput(String(c)) !== inviteCode)
-    fs.writeFileSync('./allfunc/followedChannels.json', JSON.stringify(channels, null, 2))
-    global.autoFollowChannels = [...new Set(channels)]
-    m.reply(`🗑️ *Channel removed from Auto-Follow list!*\n🔗 Code/ID: \`${inviteCode}\`\n\n🔄 Unfollowing for all paired users...`)
-    let successCount = 0, failCount = 0
-    if (global.rentbotTracker) {
-        for (let [number, tracker] of global.rentbotTracker) {
-            if (tracker.connection) {
-                try { await unfollowNewsletter(tracker.connection, inviteCode); successCount++ }
-                catch(e) { failCount++ }
-            }
-        }
+    const channels = saveAutoFollowList(loadAutoFollowList().filter(c => c !== inviteCode))
+    m.reply(`🗑️ *Channel removed from Auto-Follow list!*\n🔗 Code/ID: \`${inviteCode}\`\n\n🔄 Unfollowing for all online paired users...`)
+    try {
+        const r = await massNewsletterAction('unfollow', inviteCode, bad)
+        m.reply(`✅ *Remove & Unfollow Complete!*\n\n👥 Online paired: ${r.online}\n🚀 Success: ${r.successCount}\n❌ Failed: ${r.failCount}\n📋 Remaining auto-follow: ${channels.length}${r.errors.length ? `\n⚠️ ${r.errors[0]}` : ''}`)
+    } catch (e) {
+        m.reply(`⚠️ Channel removed, unfollow abhi nahi hua: ${e.message}\n📋 Remaining auto-follow: ${channels.length}`)
     }
-    m.reply(`✅ *Remove & Unfollow Complete!*\n\n🚀 Success: ${successCount}\n❌ Failed: ${failCount}\n📋 Remaining auto-follow: ${channels.length}`)
 }
 break
 
 case 'listch': {
     if (!isCreator) return m.reply(mess.only.owner)
-    let channels = []
-    try { channels = JSON.parse(fs.readFileSync('./allfunc/followedChannels.json','utf8')) || [] } catch(e) {}
+    const channels = loadAutoFollowList()
     m.reply(`📋 *Auto-Follow Channels (${channels.length})*\n\n` + channels.map((c,i)=>`${i+1}. https://whatsapp.com/channel/${c}`).join('\n'))
 }
 break
@@ -3165,15 +3219,19 @@ break;
 case 'users': {
     await loading()
     try {
-        // Count paired sessions
+        // Real paired count: sirf registered sessions (creds.me.id), pairing-in-progress folders nahi
         const sessionDir = './kingbadboitimewisher/pairing'
         let pairedCount = 0
         if (fs.existsSync(sessionDir)) {
             pairedCount = fs.readdirSync(sessionDir).filter(f => {
-                const fullPath = path.join(sessionDir, f)
-                return fs.statSync(fullPath).isDirectory() && fs.existsSync(path.join(fullPath, 'creds.json'))
+                if (!f.endsWith('@s.whatsapp.net')) return false
+                try {
+                    const creds = JSON.parse(fs.readFileSync(path.join(sessionDir, f, 'creds.json'), 'utf8'))
+                    return !!(creds.me && creds.me.id) && creds.registered !== false
+                } catch (e) { return false }
             }).length
         }
+        const onlineCount = getOnlinePairedSockets(bad).length
 
         // Count unique users
         const usersDbPath = path.join(__dirname, 'database', 'users.json')
@@ -3185,7 +3243,7 @@ case 'users': {
 
         let txt = `📊 *𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓 𝐒𝐓𝐀𝐓𝐒*\n\n`
         txt += `👥 *Total Unique Users:* ${uniqueUsers}\n`
-        txt += `🤖 *Total Paired Bots:* ${pairedCount}\n\n`
+        txt += `🤖 *Total Paired Bots:* ${pairedCount}\n🟢 *Online Now:* ${onlineCount}\n\n`
         txt += `> *ᴘᴏᴡᴇʀᴇᴅ ʙʏ 𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓*`
         
         reply(txt)
