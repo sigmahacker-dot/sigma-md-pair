@@ -961,7 +961,18 @@ function smsg(bad, m, store) {
             m.quoted.chat = m.msg.contextInfo.remoteJid || m.chat
             m.quoted.isBaileys = m.quoted.id ? m.quoted.id.startsWith('BAE5') && m.quoted.id.length === 16 : false
             m.quoted.sender = bad.decodeJid(m.msg.contextInfo.participant)
-            m.quoted.fromMe = m.quoted.sender === bad.decodeJid(bad.user.id)
+            const _botJid = bad.decodeJid(bad.user.id)
+            const _botLid = bad.user.lid ? bad.decodeJid(bad.user.lid) : ''
+            const _quotedAlt = bad.decodeJid(m.msg.contextInfo.participantAlt || '')
+            m.quoted.fromMe = m.quoted.sender === _botJid || (!!_botLid && m.quoted.sender === _botLid) || _quotedAlt === _botJid
+            // Reaction/delete need the real message key; it was never set,
+            // so .react sent key:undefined and silently failed (own msgs too).
+            m.quoted.key = {
+                remoteJid: m.quoted.chat,
+                fromMe: m.quoted.fromMe,
+                id: m.quoted.id,
+                ...(m.isGroup && m.quoted.sender ? { participant: m.quoted.sender } : {})
+            }
             m.quoted.text = m.quoted.text || m.quoted.caption || m.quoted.conversation || m.quoted.contentText || m.quoted.selectedDisplayText || m.quoted.title || ''
             m.quoted.mentionedJid = m.msg.contextInfo ? m.msg.contextInfo.mentionedJid : []
             m.getQuotedObj = m.getQuotedMessage = async () => {
