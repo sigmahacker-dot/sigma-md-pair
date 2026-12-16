@@ -122,6 +122,92 @@ function extractEmoji(text) {
   const m = t.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/u);
   return m ? m[0] : null;
 }
+// .dp target resolution. Bug: replying to the OTHER person in their DM
+// downloaded the paired user's OWN dp. Cause: in LID-addressed chats the
+// quoted author / chat partner arrives as @lid with no phone *Alt field,
+// normalizeNumber(@lid) is '' (a LID is not a phone number), so every
+// candidate fell through to the final fallback `botJid` (self). Fix:
+// keep the LID JID itself as a candidate (profilePictureUrl accepts it /
+// lidMapping can resolve it), explicit number beats quoted, DM partner
+// is the other person, and NEVER fall back to self/sender — unresolved
+// target is an error, not the owner's picture. Self is only returned
+// when explicitly asked (own number/mention, quoted own message, or
+// "Message yourself" chat).
+function resolveDpCandidates(opts = {}) {
+  const {
+    mentionedJid = [], text = '', quoted = null, contextInfo = {},
+    quotedFromMe, isGroup = false, chatJid = '', chatAltJid = '',
+    botJid = '', botLid = ''
+  } = opts;
+  const botNum = sigmaRoles.normalizeNumber(botJid);
+  const botLidUser = String(botLid || '').split('@')[0].split(':')[0].replace(/[^0-9]/g, '');
+  const cleanJid = (jid) => {
+    const s = String(jid || '').trim();
+    const at = s.lastIndexOf('@');
+    if (at < 1) return '';
+    const user = s.slice(0, at).split(':')[0].replace(/[^0-9]/g, '');
+    const server = s.slice(at + 1).toLowerCase();
+    if (!user || (server !== 's.whatsapp.net' && server !== 'lid')) return '';
+    if (server === 's.whatsapp.net') {
+      const num = sigmaRoles.normalizeNumber(user);
+      return num ? num + '@s.whatsapp.net' : '';
+    }
+    return user + '@lid';
+  };
+  const isSelfJid = (jid) => {
+    const j = cleanJid(jid);
+    if (!j) return false;
+    if (j.endsWith('@lid')) return !!botLidUser && j.split('@')[0] === botLidUser;
+    return !!botNum && sigmaRoles.normalizeNumber(j) === botNum;
+  };
+  const dedupe = (list) => [...new Set(list.map(cleanJid).filter(Boolean))];
+  // Identity first (LID stays LID), phone alt second as fallback. If the
+  // list contains anyone other than self, self candidates are dropped —
+  // a stray self *Alt must not win over the other person's identity.
+  const identityCandidates = (identity, alt) => {
+    let list = dedupe([identity, alt]);
+    if (list.some(j => !isSelfJid(j))) list = list.filter(j => !isSelfJid(j));
+    return list;
+  };
+  const chatIsDm = !isGroup && !!cleanJid(chatJid);
+  const partnerCandidates = chatIsDm ? identityCandidates(chatJid, chatAltJid) : [];
+  const isSelfChat = chatIsDm && partnerCandidates.length > 0 &&
+    partnerCandidates.every(j => isSelfJid(j));
+
+  // 1) Explicit mention — that person, even if it is self.
+  const mention = Array.isArray(mentionedJid) ? mentionedJid.filter(Boolean)[0] : null;
+  if (mention && cleanJid(mention)) {
+    return { candidates: [cleanJid(mention)], source: 'mention', isSelfChat };
+  }
+  // 2) Explicit typed number — beats quoted, so replying to any message
+  //    and writing someone's number gives THAT person's dp.
+  const typedNum = sigmaRoles.normalizeNumber(text);
+  if (typedNum) {
+    return { candidates: [typedNum + '@s.whatsapp.net'], source: 'number', isSelfChat };
+  }
+  // 3) Reply: quoted author (participant / sender, LID preserved).
+  if (quoted) {
+    const identity = contextInfo.participant || quoted.sender || '';
+    const alt = contextInfo.participantAlt || quoted.senderAlt || '';
+    const list = identityCandidates(identity, alt);
+    if (list.length) return { candidates: list, source: 'quoted', isSelfChat };
+    if (quotedFromMe === true) {
+      const self = cleanJid(botJid);
+      return { candidates: self ? [self] : [], source: 'quoted-self', isSelfChat };
+    }
+    // DM with no quoted-author fields: the quoted message is in the
+    // other person's chat, so target is the chat partner, never self.
+    if (chatIsDm && !isSelfChat) {
+      return { candidates: partnerCandidates, source: 'quoted-dm-partner', isSelfChat };
+    }
+    if (isSelfChat) return { candidates: partnerCandidates, source: 'quoted-self-chat', isSelfChat };
+    return { candidates: [], source: 'quoted-unresolved', isSelfChat };
+  }
+  // 4) Bare .dp: DM = chat partner (other person); group = ask, do not
+  //    silently return the command sender's own dp.
+  if (chatIsDm) return { candidates: partnerCandidates, source: 'dm-partner', isSelfChat };
+  return { candidates: [], source: 'none', isSelfChat };
+}
 
 const API_KEY = 'free_key@maher_apis';
 const API_BASE = 'https://api.nexoracle.com/stalking';
@@ -3502,58 +3588,81 @@ break;
 case 'dp':
 case 'getdp':
 case 'getpp': {
-  // .dp tha hi nahi (sirf owner-only .getpp tha, menu mein getdp likha tha
-  // lekin case missing) — is liye reply mein .dp karne se kuch nahi hota tha.
-  // Target: mention > reply (quoted user) > typed number > DM partner/sender.
-  // Quoted sender aksar LID hota hai; participantAlt phone JID deta hai,
-  // warna profilePictureUrl(@lid) fail ho jata tha. DM mein participant
-  // missing ho to quoted.fromMe / chat partner se target banta hai.
-  const dpCtx = m.msg?.contextInfo || {}
-  const dpPhoneJid = (jid) => {
-    const num = sigmaRoles.normalizeNumber(jid || '')
-    return num ? num + '@s.whatsapp.net' : ''
+  // Target: mention > typed number > reply (quoted author) > DM partner.
+  // Replying to the other person in their chat must give THEIR dp, never
+  // the paired user's own — resolveDpCandidates keeps @lid identities
+  // and has no self/sender fallback (that fallback was the bug).
+  const dpCtx = { ...(m.msg?.contextInfo || {}) }
+  let dpQuotedFromMe = m.quoted ? !!m.quoted.fromMe : undefined
+  if (m.quoted && !dpCtx.participant && !m.quoted.sender && m.quoted.id) {
+    // DM replies sometimes carry no participant; the cached original
+    // message knows who actually sent the quoted message.
+    try {
+      const orig = await store?.loadMessage?.(from, m.quoted.id, bad)
+      if (orig?.key) {
+        dpQuotedFromMe = !!orig.key.fromMe
+        if (orig.key.participant) dpCtx.participant = orig.key.participant
+        if (orig.key.participantAlt) dpCtx.participantAlt = orig.key.participantAlt
+      }
+    } catch (e) {}
   }
-  let dpTarget = dpPhoneJid(m.mentionedJid?.[0])
-  if (!dpTarget && m.quoted) {
-    dpTarget =
-      dpPhoneJid(dpCtx.participantAlt) ||
-      dpPhoneJid(m.quoted.senderAlt) ||
-      dpPhoneJid(m.quoted.sender) ||
-      dpPhoneJid(dpCtx.participant) ||
-      (m.quoted.fromMe
-        ? dpPhoneJid(botJid)
-        : !m.isGroup
-          ? dpPhoneJid(from) || dpPhoneJid(m.key.remoteJidAlt)
-          : '')
+  const dpResolved = resolveDpCandidates({
+    mentionedJid: m.mentionedJid || [],
+    text,
+    quoted: m.quoted || null,
+    contextInfo: dpCtx,
+    quotedFromMe: dpQuotedFromMe,
+    isGroup: !!m.isGroup,
+    chatJid: from,
+    chatAltJid: m.key.remoteJidAlt || '',
+    botJid,
+    botLid: bad.user?.lid || ''
+  })
+  let dpCandidates = dpResolved.candidates
+  // Resolve @lid candidates to phone JIDs when Baileys knows the mapping,
+  // keeping the LID itself first so a wrong *Alt can never swap person.
+  const dpExpanded = []
+  for (const jid of dpCandidates) {
+    dpExpanded.push(jid)
+    if (jid.endsWith('@lid')) {
+      try {
+        const mapping = bad.signalRepository?.lidMapping || bad.lidMapping
+        const pn = mapping?.getPNForLID ? await mapping.getPNForLID(jid) : null
+        const pnNum = sigmaRoles.normalizeNumber(pn || '')
+        if (pnNum) dpExpanded.push(pnNum + '@s.whatsapp.net')
+      } catch (e) {}
+    }
   }
-  if (!dpTarget && text) dpTarget = dpPhoneJid(text)
-  if (!dpTarget) {
-    dpTarget = m.isGroup
-      ? dpPhoneJid(senderCandidates[0] || senderJid)
-      : dpPhoneJid(from) || dpPhoneJid(m.key.remoteJidAlt) || dpPhoneJid(botJid)
-  }
-  if (!dpTarget) {
+  dpCandidates = [...new Set(dpExpanded)]
+  if (!dpCandidates.length) {
     return reply(`❌ ᴜsᴇʀ ɴᴀʜɪ ᴍɪʟᴀ.\nᴋɪsɪ ᴋᴇ ᴍᴇssᴀɢᴇ ᴘᴀʀ ʀᴇᴘʟʏ ᴋᴀʀᴋᴇ ${prefix}dp ʟɪᴋʜᴏ, ʏᴀ ${prefix}dp @ᴜsᴇʀ / ${prefix}dp <ɴᴜᴍʙᴇʀ>`)
   }
-  const dpFetch = (type) => Promise.race([
-    bad.profilePictureUrl(dpTarget, type),
-    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000))
+  const dpFetch = (jid, type) => Promise.race([
+    bad.profilePictureUrl(jid, type),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000))
   ])
   let ppuser = null
-  try { ppuser = await dpFetch('image') } catch (e) {
-    try { ppuser = await dpFetch('preview') } catch (e2) { ppuser = null }
+  for (const jid of dpCandidates) {
+    try { ppuser = await dpFetch(jid, 'image') } catch (e) { ppuser = null }
+    if (!ppuser) {
+      try { ppuser = await dpFetch(jid, 'preview') } catch (e) { ppuser = null }
+    }
+    if (ppuser) break
   }
+  const dpPhone = dpCandidates.find(j => j.endsWith('@s.whatsapp.net')) || ''
+  const dpLabel = dpPhone ? `@${normalizeJid(dpPhone)}` : 'ᴜs ᴜsᴇʀ'
   if (!ppuser) {
-    // Blank placeholder bhejna purana bug tha — asal wajah batao
-    return reply(`⚠️ @${normalizeJid(dpTarget)} ᴋɪ ᴅᴘ ɴᴀʜɪ ᴍɪʟɪ — ᴘʀᴏғɪʟᴇ ᴘɪᴄᴛᴜʀᴇ ɴᴀʜɪ ʜᴀɪ ʏᴀ ᴘʀɪᴠᴀᴄʏ ᴘᴀʀ ʜᴀɪ.`)
+    // Blank placeholder / apni dp bhejna purana bug tha — asal wajah batao
+    return reply(`⚠️ ${dpLabel} ᴋɪ ᴅᴘ ɴᴀʜɪ ᴍɪʟɪ — ᴘʀᴏғɪʟᴇ ᴘɪᴄᴛᴜʀᴇ ɴᴀʜɪ ʜᴀɪ ʏᴀ ᴘʀɪᴠᴀᴄʏ ᴘᴀʀ ʜᴀɪ.`)
   }
   await bad.sendMessage(from, {
     image: { url: ppuser },
-    caption: `🖼️ *ᴘʀᴏғɪʟᴇ ᴘɪᴄᴛᴜʀᴇ*\n👤 @${normalizeJid(dpTarget)}`,
-    mentions: [dpTarget]
+    caption: `🖼️ *ᴘʀᴏғɪʟᴇ ᴘɪᴄᴛᴜʀᴇ*${dpPhone ? `\n👤 @${normalizeJid(dpPhone)}` : ''}`,
+    mentions: [dpPhone || dpCandidates[0]]
   }, { quoted: m })
 }
 break
+
 
 case 'setprofile': {
   if (!isCreator) return reply('ᴏᴡɴᴇʀ ᴏɴʟʏ.')
@@ -14093,6 +14202,7 @@ module.exports = handleMessage; // ✅ Main handler (MUST BE FIRST)
 module.exports.groupMetadataCache = groupMetadataCache;
 module.exports.refreshGroupMetadata = refreshGroupMetadata;
 module.exports.checkAdminStatus = checkAdminStatus;
+module.exports.resolveDpCandidates = resolveDpCandidates;
 // ═══════════════════════════════════════════════════════════
 // FILE WATCHER
 // ═══════════════════════════════════════════════════════════
