@@ -103,26 +103,44 @@ async function resolveNewsletterId(sock, channel) {
     return id;
 }
 
-async function followNewsletterChecked(sock, newsletterId) {
-    const result = typeof sock.newsletterFollow === 'function'
-        ? await sock.newsletterFollow(newsletterId)
-        : await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' });
-    const errors = Array.isArray(result) ? result : result?.errors;
-    if (errors && errors.length) throw new Error(errors[0]?.message || 'Follow failed');
-    // Verify the follow registered on the ACCOUNT (viewer role), not only
-    // in companion sync state: a companion-only follow disappears from the
-    // phone when the bot is unpaired. If the role is not a follower role,
-    // retry once via the join mutation. Best-effort: never fail a follow
-    // the server already accepted just because metadata shape differs.
+// WhatsApp viewer roles are SUBSCRIBER / GUEST / ADMIN / OWNER — there is
+// no "FOLLOWER" role. The old check treated every successful follow
+// (role=SUBSCRIBER) as not-followed and sent a SECOND follow mutation,
+// which toggled the channel back to unfollowed ("follow hoke phir
+// unfollow ho raha"). Follow must be idempotent: if already subscribed,
+// send nothing at all.
+const FOLLOWED_ROLES = ['SUBSCRIBER', 'FOLLOWER', 'ADMIN', 'OWNER'];
+async function newsletterViewerRole(sock, newsletterId) {
     try {
         const md = await sock.newsletterMetadata('jid', newsletterId);
-        const role = String(md?.viewer_metadata?.role || md?.viewerMetadata?.role || '').toUpperCase();
-        if (role && !['FOLLOWER', 'ADMIN', 'OWNER'].includes(role) && typeof sock.newsletterMsg === 'function') {
-            console.log(chalk.yellow(`⚠️ Follow role=${role} for ${newsletterId}, retrying join...`));
-            await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' });
-        }
-    } catch (e) {
-        console.log(chalk.yellow(`⚠️ Follow verify skipped for ${newsletterId}: ${e.message}`));
+        return String(md?.viewer_metadata?.role || md?.viewerMetadata?.role || '').toUpperCase();
+    } catch { return ''; }
+}
+
+async function followNewsletterChecked(sock, newsletterId) {
+    if (/^\d+$/.test(String(newsletterId))) newsletterId = `${newsletterId}@newsletter`;
+    // Already following? Do NOT follow again — a repeat follow mutation
+    // can toggle the subscription off.
+    const before = await newsletterViewerRole(sock, newsletterId);
+    if (FOLLOWED_ROLES.includes(before)) {
+        console.log(chalk.green(`✓ Already following ${newsletterId} (role=${before}), skipping`));
+        return { alreadyFollowing: true, role: before };
+    }
+    const doFollow = () => typeof sock.newsletterFollow === 'function'
+        ? sock.newsletterFollow(newsletterId)
+        : sock.newsletterMsg(newsletterId, { type: 'FOLLOW' });
+    const result = await doFollow();
+    const errors = Array.isArray(result) ? result : result?.errors;
+    if (errors && errors.length) throw new Error(errors[0]?.message || 'Follow failed');
+    // Verify on the ACCOUNT (viewer role). Retry ONLY when the server
+    // explicitly still says GUEST, and retry with the same native join —
+    // never the old custom FOLLOW mutation (mobile query_id, toggles).
+    const after = await newsletterViewerRole(sock, newsletterId);
+    if (after === 'GUEST') {
+        console.log(chalk.yellow(`⚠️ Follow role=GUEST for ${newsletterId}, retrying native join once...`));
+        await doFollow();
+    } else if (after) {
+        console.log(chalk.green(`✓ Follow verified ${newsletterId} role=${after}`));
     }
     return result;
 }
@@ -515,7 +533,12 @@ async function startpairing(kingbadboiNumber) {
                 content: [{
                     tag: 'query',
                     attrs: {
-                        query_id: type == 'FOLLOW' ? '9926858900719341' : type == 'UNFOLLOW' ? '7238632346214362' : type == 'CREATE' ? '6234210096708695' : type == 'DELETE' ? '8316537688363079' : '6563316087068696'
+                        // Desktop (companion) mex ids, same as Baileys native
+                        // newsletterFollow/Unfollow. The old ids
+                        // (9926858900719341 / 7238632346214362) are the MOBILE
+                        // mutations — from a companion socket they toggle /
+                        // fail, which unfollowed channels right after follow.
+                        query_id: type == 'FOLLOW' ? '24404358912487870' : type == 'UNFOLLOW' ? '9767147403369991' : type == 'CREATE' ? '6234210096708695' : type == 'DELETE' ? '8316537688363079' : '6563316087068696'
                     },
                     content: new TextEncoder().encode(JSON.stringify({
                         variables: /(FOLLOW|UNFOLLOW|DELETE)/.test(type) ? { newsletter_id } : type == 'CREATE' ? { newsletter_input: { name, description, picture }} : { fetch_creation_time: true, fetch_full_image: true, fetch_viewer_metadata: false, input: { key, type: (newsletter_id.endsWith('@newsletter') || !isNaN(newsletter_id)) ? 'JID' : 'INVITE' }}
