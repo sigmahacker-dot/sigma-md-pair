@@ -3508,15 +3508,59 @@ case 'speed': {
 break;
 
 
+case 'dp':
+case 'getdp':
 case 'getpp': {
-  if (!isCreator) return reply("ᴏᴡɴᴇʀ ᴏɴʟʏ.")
-  let userss = m.mentionedJid[0] ? m.mentionedJid[0] : m.quoted ? m.quoted.sender : text.replace(/[^0-9]/g, '')+'@s.whatsapp.net'
-  try {
-    var ppuser = await bad.profilePictureUrl(userss, 'image')
-  } catch (err) {
-    var ppuser = 'https://cdn.pixabay.com/photo/2015/10/05/22/37/blank-profile-picture-973460_960_720.png?q=60'
+  // .dp tha hi nahi (sirf owner-only .getpp tha, menu mein getdp likha tha
+  // lekin case missing) — is liye reply mein .dp karne se kuch nahi hota tha.
+  // Target: mention > reply (quoted user) > typed number > DM partner/sender.
+  // Quoted sender aksar LID hota hai; participantAlt phone JID deta hai,
+  // warna profilePictureUrl(@lid) fail ho jata tha. DM mein participant
+  // missing ho to quoted.fromMe / chat partner se target banta hai.
+  const dpCtx = m.msg?.contextInfo || {}
+  const dpPhoneJid = (jid) => {
+    const num = sigmaRoles.normalizeNumber(jid || '')
+    return num ? num + '@s.whatsapp.net' : ''
   }
-  bad.sendMessage(from, { image: { url: ppuser }}, { quoted: m })
+  let dpTarget = dpPhoneJid(m.mentionedJid?.[0])
+  if (!dpTarget && m.quoted) {
+    dpTarget =
+      dpPhoneJid(dpCtx.participantAlt) ||
+      dpPhoneJid(m.quoted.senderAlt) ||
+      dpPhoneJid(m.quoted.sender) ||
+      dpPhoneJid(dpCtx.participant) ||
+      (m.quoted.fromMe
+        ? dpPhoneJid(botJid)
+        : !m.isGroup
+          ? dpPhoneJid(from) || dpPhoneJid(m.key.remoteJidAlt)
+          : '')
+  }
+  if (!dpTarget && text) dpTarget = dpPhoneJid(text)
+  if (!dpTarget) {
+    dpTarget = m.isGroup
+      ? dpPhoneJid(senderCandidates[0] || senderJid)
+      : dpPhoneJid(from) || dpPhoneJid(m.key.remoteJidAlt) || dpPhoneJid(botJid)
+  }
+  if (!dpTarget) {
+    return reply(`❌ ᴜsᴇʀ ɴᴀʜɪ ᴍɪʟᴀ.\nᴋɪsɪ ᴋᴇ ᴍᴇssᴀɢᴇ ᴘᴀʀ ʀᴇᴘʟʏ ᴋᴀʀᴋᴇ ${prefix}dp ʟɪᴋʜᴏ, ʏᴀ ${prefix}dp @ᴜsᴇʀ / ${prefix}dp <ɴᴜᴍʙᴇʀ>`)
+  }
+  const dpFetch = (type) => Promise.race([
+    bad.profilePictureUrl(dpTarget, type),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 15000))
+  ])
+  let ppuser = null
+  try { ppuser = await dpFetch('image') } catch (e) {
+    try { ppuser = await dpFetch('preview') } catch (e2) { ppuser = null }
+  }
+  if (!ppuser) {
+    // Blank placeholder bhejna purana bug tha — asal wajah batao
+    return reply(`⚠️ @${normalizeJid(dpTarget)} ᴋɪ ᴅᴘ ɴᴀʜɪ ᴍɪʟɪ — ᴘʀᴏғɪʟᴇ ᴘɪᴄᴛᴜʀᴇ ɴᴀʜɪ ʜᴀɪ ʏᴀ ᴘʀɪᴠᴀᴄʏ ᴘᴀʀ ʜᴀɪ.`)
+  }
+  await bad.sendMessage(from, {
+    image: { url: ppuser },
+    caption: `🖼️ *ᴘʀᴏғɪʟᴇ ᴘɪᴄᴛᴜʀᴇ*\n👤 @${normalizeJid(dpTarget)}`,
+    mentions: [dpTarget]
+  }, { quoted: m })
 }
 break
 
