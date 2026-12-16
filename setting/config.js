@@ -10,6 +10,7 @@ global.ownername = "𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓"
 global.OWNER_NAME = "𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓"
 global.creatorName = "𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓"
 global.author = "𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓"
+global.packname = "𝐒𝐈𝐆𝐌𝐀 𝐌𝐃"
 global.footer = "𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓"
 global.bankowner = "𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓"
 
