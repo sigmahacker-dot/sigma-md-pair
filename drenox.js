@@ -29,6 +29,56 @@ const { writeExif, imageToWebp, videoToWebp, writeExifImg, writeExifVid, addExif
 const { SESSION_DIR: SIGMA_SESSION_DIR, PAIRING_FILE: SIGMA_PAIRING_FILE } = require('./session-dir');
 const sigmaRoles = require('./roles');
 
+// ── Auto-react state (per paired number, persisted on the Volume) ──
+// Old system saved per-chat in ./setting.json (ephemeral, wiped on every
+// redeploy, and only worked in the one chat where it was turned on), so
+// ".autoreact on" appeared to do nothing. Now the toggle belongs to the
+// paired (own) number, works in every chat, and survives redeploys.
+const AUTOREACT_FILE = path.join(SIGMA_SESSION_DIR, 'autoreact.json');
+function loadAutoReactState() {
+  if (global._autoReactState) return global._autoReactState;
+  let state = {};
+  try { state = JSON.parse(fs.readFileSync(AUTOREACT_FILE, 'utf8')) || {}; } catch {}
+  global._autoReactState = (state && typeof state === 'object') ? state : {};
+  return global._autoReactState;
+}
+function setAutoReact(botNumber, on) {
+  const state = loadAutoReactState();
+  state[String(botNumber)] = !!on;
+  try {
+    fs.mkdirSync(SIGMA_SESSION_DIR, { recursive: true });
+    fs.writeFileSync(AUTOREACT_FILE, JSON.stringify(state, null, 2));
+  } catch (e) { console.error('autoreact save error:', e.message); }
+  return !!on;
+}
+function isAutoReactOn(botNumber, chatJid) {
+  const state = loadAutoReactState();
+  const v = state[String(botNumber)];
+  if (v !== undefined) return v === true; // explicit on/off wins over legacy
+  try { return getSetting(chatJid, "autoReact", false) === true; } catch { return false; }
+}
+// Quoted-message key for reactions. smsg() never set m.quoted.key, so
+// .react sent key:undefined and WhatsApp silently dropped it — worst on
+// own messages, where fromMe must be true.
+function buildQuotedKey(m) {
+  if (!m || !m.quoted) return null;
+  if (m.quoted.key && m.quoted.key.id) return m.quoted.key;
+  if (!m.quoted.id) return null;
+  const key = {
+    remoteJid: m.quoted.chat || m.chat,
+    fromMe: !!m.quoted.fromMe,
+    id: m.quoted.id
+  };
+  if (String(key.remoteJid || '').endsWith('@g.us') && m.quoted.sender) key.participant = m.quoted.sender;
+  return key;
+}
+function extractEmoji(text) {
+  const t = String(text || '').trim();
+  if (!t) return '👍';
+  const m = t.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/u);
+  return m ? m[0] : null;
+}
+
 const API_KEY = 'free_key@maher_apis';
 const API_BASE = 'https://api.nexoracle.com/stalking';
 
@@ -1231,26 +1281,29 @@ if (getSetting(m.chat, "feature.antibot", false)) {
    }
 }
 
-if (getSetting(m.chat, "autoReact", false)) {
-    const emojis = [
-        "😁", "😂", "🤣", "😃", "😄", "😅", "😆", "😉", "😊",
-        "😍", "😘", "😎", "🤩", "🤔", "😏", "😣", "😥", "😮", "🤐",
-        "😪", "😫", "😴", "😌", "😛", "😜", "😝", "🤤", "😒", "😓",
-        "😔", "😕", "🙃", "🤑", "😲", "😖", "😞", "😟", "😤", "😢",
-        "😭", "😨", "😩", "🤯", "😬", "😰", "😱", "🥵", "🥶", "😳",
-        "🤪", "🀄", "😠", "🀄", "😷", "🤒", "🤕", "🤢", "🤮", "🤧",
-        "😇", "🥳", "🤠", "🤡", "🤥", "🤫", "🤭", "🧐", "🤓", "😈",
-        "👿", "👹", "👺", "💀", "👻", "🖕", "🙏", "🤖", "🎃", "😺",
-        "😸", "😹", "😻", "😼", "😽", "🙀", "😿", "😾", "💋", "💌",
-        "💘", "💝", "💖", "💗", "💓", "💞", "💕", "💟", "💔", "❤️"
-    ];
-    const randomEmoji = emojis[Math.floor(Math.random() * emojis.length)];
-    try {
-        await bad.sendMessage(m.chat, {
-            react: { text: randomEmoji, key: m.key },
-        });
-    } catch (err) {
-        console.error('Error while reacting:', err.message);
+if (isAutoReactOn(botNumber, m.chat)
+    && !isCmd
+    && !m.isBaileys
+    && !['reactionMessage', 'protocolMessage', 'senderKeyDistributionMessage'].includes(m.mtype)
+    && m.chat !== 'status@broadcast'
+    && !String(m.chat || '').endsWith('@newsletter')
+    && !String(m.chat || '').endsWith('@broadcast')) {
+    // Own (fromMe) phone messages DO get auto-reacts; only bot-generated
+    // BAE5 messages are skipped above, so there is no react loop.
+    if (!global._autoReactedIds) global._autoReactedIds = new Map();
+    const dedupeKey = botNumber + ':' + m.chat + ':' + (m.key && m.key.id);
+    if (!global._autoReactedIds.has(dedupeKey)) {
+        global._autoReactedIds.set(dedupeKey, Date.now());
+        if (global._autoReactedIds.size > 2000) {
+            for (const k of global._autoReactedIds.keys()) { global._autoReactedIds.delete(k); if (global._autoReactedIds.size <= 1000) break; }
+        }
+        const emojis = ["😁","😂","🤣","😃","😄","😅","😆","😉","😊","😍","😘","😎","🤩","🤔","😏","😮","😌","😛","😜","😝","🙃","😲","😢","😭","😱","🥵","🥶","😳","🤪","😇","🥳","🤠","🤫","🤭","🧐","🤓","👻","🙏","🔥","❤️","💯","👍","🎉","✨"];
+        const randomEmoji = emojis[Math.floor(Math.random() * emojis.length)];
+        try {
+            await bad.sendMessage(m.chat, { react: { text: randomEmoji, key: m.key } });
+        } catch (err) {
+            console.error('Auto-react error:', err.message);
+        }
     }
 }
 
@@ -6145,30 +6198,21 @@ case "antilink": {
 }
 break;
 
-case "autoreact": {
-if (!isCreator) return m.reply("ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴛᴏɢɢʟᴇ ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ.");
-if (!args[1]) return m.reply("ᴜsᴀɢᴇ: ᴀᴜᴛᴏʀᴇᴀᴄᴛ ᴏɴ/ᴏғғ");
-
-if (args[1].toLowerCase() === "on") {
-
-setSetting(m.chat, "autoReact", true);
-m.reply("😎 ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ ᴇɴᴀʙʟᴇᴅ");
-
-}
-
-else if (args[1].toLowerCase() === "off") {
-
-setSetting(m.chat, "autoReact", false);
-m.reply("🛑 ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ ᴅɪsᴀʙʟᴇᴅ");
-
-}
-
-else {
-
-m.reply("ɪɴᴠᴀʟɪᴅ ᴏᴘᴛɪᴏɴ. ᴜsᴇ: ᴏɴ ᴏʀ ᴏғғ");
-
-}
-
+case "autoreact":
+case "autoreacts": {
+    if (!isCreator) return m.reply("ᴏɴʟʏ ᴏᴡɴᴇʀ ᴄᴀɴ ᴛᴏɢɢʟᴇ ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ.");
+    const opt = String(args[1] || '').toLowerCase();
+    if (opt === "on" || opt === "enable") {
+        setAutoReact(botNumber, true);
+        m.reply("😎 ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ *ᴇɴᴀʙʟᴇᴅ* ғᴏʀ ʏᴏᴜʀ ɴᴜᴍʙᴇʀ (ᴀʟʟ ᴄʜᴀᴛs)\nᴍsɢs ᴘᴀʀ ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ ʜᴏɢᴀ. ᴏғғ: *.autoreact off*");
+    } else if (opt === "off" || opt === "disable") {
+        setAutoReact(botNumber, false);
+        try { setSetting(m.chat, "autoReact", false); } catch {}
+        m.reply("🛑 ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ *ᴅɪsᴀʙʟᴇᴅ* ғᴏʀ ʏᴏᴜʀ ɴᴜᴍʙᴇʀ");
+    } else {
+        const cur = isAutoReactOn(botNumber, m.chat);
+        m.reply(`😎 ᴀᴜᴛᴏ ʀᴇᴀᴄᴛ: *${cur ? 'ON ✅' : 'OFF ❌'}*\n\nᴜsᴀɢᴇ:\n*.autoreact on* — ᴇɴᴀʙʟᴇ (ᴀʟʟ ᴄʜᴀᴛs)\n*.autoreact off* — ᴅɪsᴀʙʟᴇ`);
+    }
 }
 break;
 
@@ -11273,15 +11317,13 @@ if (m.isGroup && global.wordChainGames && global.wordChainGames.has(from) && !is
 // EMOJI REACTION COMMANDS - FIXED TO ACTUALLY REACT
 // ═══════════════════════════════════════
 case 'react': {
-    if (!m.quoted) return reply(`❌ Please reply to a message to react!\n*Example:* .react 😃`)
-    let emoji = q ? q.trim() : '👍'
+    if (!m.quoted) return reply(`❌ Reply to a message to react!\n*Example:* .react 😃`)
+    const emoji = extractEmoji(q)
+    if (!emoji) return reply(`❌ Emoji do!\n*Example:* .react 😃`)
+    const reactKey = buildQuotedKey(m)
+    if (!reactKey) return reply(`❌ Quoted message ka key nahi mila, dobara reply karke try karo.`)
     try {
-        await bad.sendMessage(m.chat, {
-            react: {
-                text: emoji,
-                key: m.quoted.key
-            }
-        })
+        await bad.sendMessage(m.chat, { react: { text: emoji, key: reactKey } })
     } catch (e) {
         reply(`❌ Failed to react: ${e.message}`)
     }
@@ -11326,7 +11368,7 @@ case 'thumbsup': {
     await bad.sendMessage(m.chat, {
       react: {
         text: emoji,
-        key: m.quoted.key
+        key: buildQuotedKey(m)
       }
     })
     
