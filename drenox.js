@@ -1337,16 +1337,16 @@ if (m.isGroup && !isCreator) {
     }
 }
     
-if (getSetting(m.chat, "antilink", false) && m.isGroup) {
+// Exempt owner/admins/own messages in the CONDITION: the old code did
+// `if (isAdmins || isCreator) return;` inside, which aborted the whole
+// handler — any link command (.chjid/.groupjid/.addch <link>) from the
+// owner in an antilink-ON group silently got no response at all.
+if (getSetting(m.chat, "antilink", false) && m.isGroup && !m.key.fromMe && !isAdmins && !isCreator) {
     // Enhanced regex to detect ALL types of links
     let linkRegex = /(https?:\/\/[^\s]+)|(www\.[^\s]+)|([a-zA-Z0-9-]+\.(com|net|org|io|co|in|me|xyz|info|biz|app|dev|tech|online|site|club|store|shop|live|tv|gg|cc|tk|ml|ga|cf|gq)[^\s]*)/gi;
     
     if (linkRegex.test(m.text)) {
-        // CRITICAL FIX: Skip bot's own messages
-        if (m.key.fromMe) return;
-        
-        if (isAdmins || isCreator) return;
-        
+
         const mode = getSetting(m.chat, "antilink");
         
         if (mode === "delete") {
@@ -4613,36 +4613,97 @@ case 'hidetag': {
 break
 
 
-case 'groupjid': {
-  if (!m.isGroup) return reply("ɢʀᴏᴜᴘ ᴄᴏᴍᴍᴀɴᴅ ᴏɴʟʏ.")
-  if (!isCreator) return reply("ᴏᴡɴᴇʀ ᴏɴʟʏ.")
-  
-  let textt = `_ʜᴇʀᴇ ɪs ᴊɪᴅ ᴀᴅᴅʀᴇss ᴏғ ᴀʟʟ ᴜsᴇʀs ᴏғ_\n *- ${groupName}*\n\n`
+case 'groupjid':
+case 'gjid':
+case 'groupid': {
+  // .groupjid <group link>  -> that group's JID (works in DM too, no join)
+  // .groupjid (inside a group) -> this group's JID + member JIDs (owner)
+  // Old code: link argument was ignored, DM use just said "group only",
+  // and `groupName` was undefined in this scope so it crashed silently.
+  const _input = String(text || m.quoted?.text || '').trim()
+  const _gCode = (_input.match(/chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9]+)/) || [])[1]
+  const _timeout = (promise, ms = 15000) => Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout — WhatsApp ne jawab nahi diya, dobara try karo')), ms))
+  ])
+  if (_gCode) {
+    try {
+      if (typeof bad.groupGetInviteInfo !== 'function') throw new Error('groupGetInviteInfo is not available on this socket')
+      const info = await _timeout(bad.groupGetInviteInfo(_gCode))
+      const gid = info?.id || info?.jid
+      if (!gid) throw new Error('group JID nahi mila — link check karo')
+      const members = info?.size ?? info?.participants?.length
+      return reply(`👥 *GROUP JID*\n\n${gid}\n\n📛 Name: ${info?.subject || '-'}${members != null ? `\n👥 Members: ${members}` : ''}`)
+    } catch (err) {
+      console.error('Group JID Error:', err)
+      return reply(`⚠️ Group JID nahi mila: ${err.message}\n\nExample: ${prefix}groupjid https://chat.whatsapp.com/XXXX`)
+    }
+  }
+  if (_input && /whatsapp\.com\/channel\//.test(_input)) {
+    return reply(`Ye channel link hai — is ke liye *${prefix}chjid <channel link>* use karo.\nGroup ke liye: ${prefix}groupjid https://chat.whatsapp.com/XXXX`)
+  }
+  if (!m.isGroup) {
+    return reply(`👥 *GROUP JID*\n\nGroup link do:\n${prefix}groupjid https://chat.whatsapp.com/XXXX\n\nYa group ke andar sirf *${prefix}groupjid* bhejo.`)
+  }
+  if (!isCreator) {
+    // Anyone in the group may see the group JID; member list stays owner-only.
+    return reply(`👥 *GROUP JID*\n\n${m.chat}\n\n📛 Name: ${groupMetadata?.subject || '-'}`)
+  }
+  let textt = `👥 *GROUP JID*\n\n${m.chat}\n\n_ʜᴇʀᴇ ɪs ᴊɪᴅ ᴀᴅᴅʀᴇss ᴏғ ᴀʟʟ ᴜsᴇʀs ᴏғ_\n *- ${groupMetadata?.subject || 'Group'}*\n\n`
   for (let mem of participants) {
     textt += `✮ ${mem.id}\n`
   }
-  reply(textt)
+  return reply(textt)
 }
 break
 
-case 'jid': 
-case 'chid': {
-    if (!text) return reply("Example: .jid https://whatsapp.com/channel/XXXX");
-
-    const linkPrefix = "https://whatsapp.com/channel/";
-    if (!text.includes(linkPrefix)) return reply("❌ Invalid channel link.");
-
+case 'jid':
+case 'chid':
+case 'chjid':
+case 'channeljid': {
+    // .chjid/.jid <channel link> -> channel JID (@newsletter)
+    // .jid <group link>          -> group JID (@g.us)
+    // .jid (bare, in a group)    -> this group's JID
+    // .jid (bare, in DM)         -> this chat / your JID
+    // Old code: .chjid did not exist at all (silent no-response), channel
+    // code kept trailing /messageId + ?query so lookup failed, and a hung
+    // newsletterMetadata call meant no reply ever came.
+    const _input = String(text || m.quoted?.text || '').trim()
+    const _timeout = (promise, ms = 15000) => Promise.race([
+      promise,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout — WhatsApp ne jawab nahi diya, dobara try karo')), ms))
+    ])
     try {
-        const channelCode = text.split(linkPrefix)[1];
-        if (!channelCode) return reply("❌ Channel code not found.");
-
-        const res = await bad.newsletterMetadata("invite", channelCode);
-
-        reply(res.id);
-
+      const _gCode = (_input.match(/chat\.whatsapp\.com\/(?:invite\/)?([A-Za-z0-9]+)/) || [])[1]
+      if (_gCode) {
+        if (typeof bad.groupGetInviteInfo !== 'function') throw new Error('groupGetInviteInfo is not available on this socket')
+        const info = await _timeout(bad.groupGetInviteInfo(_gCode))
+        const gid = info?.id || info?.jid
+        if (!gid) throw new Error('group JID nahi mila — link check karo')
+        const members = info?.size ?? info?.participants?.length
+        return reply(`👥 *GROUP JID*\n\n${gid}\n\n📛 Name: ${info?.subject || '-'}${members != null ? `\n👥 Members: ${members}` : ''}`)
+      }
+      if (/^[\d-]+@g\.us$/.test(_input)) return reply(`👥 *GROUP JID*\n\n${_input}`)
+      if (/^\d+@newsletter$/.test(_input)) return reply(`📢 *CHANNEL JID*\n\n${_input}`)
+      const _chCode = (_input.match(/whatsapp\.com\/channel\/([A-Za-z0-9]+)/) || [])[1]
+        || (/^[A-Za-z0-9]{10,}$/.test(_input) && command !== 'jid' ? _input : null)
+      if (_chCode) {
+        const res = await _timeout(bad.newsletterMetadata('invite', _chCode))
+        const cid = res?.id || res?.jid
+        if (!cid) throw new Error('channel JID nahi mila — link check karo')
+        const finalId = /^\d+$/.test(String(cid)) ? `${cid}@newsletter` : cid
+        return reply(`📢 *CHANNEL JID*\n\n${finalId}\n\n📛 Name: ${res?.name || '-'}${res?.subscribers != null ? `\n👥 Followers: ${res.subscribers}` : ''}`)
+      }
+      if (_input) {
+        return reply(`❌ Link samajh nahi aaya.\n\n📢 Channel: ${prefix}chjid https://whatsapp.com/channel/XXXX\n👥 Group: ${prefix}groupjid https://chat.whatsapp.com/XXXX`)
+      }
+      if (m.isGroup) {
+        return reply(`👥 *GROUP JID*\n\n${m.chat}\n\n📛 Name: ${groupMetadata?.subject || '-'}\n\n📢 Channel JID ke liye: ${prefix}chjid <channel link>`)
+      }
+      return reply(`🆔 *JID*\n\nChat: ${m.chat}\nYou: ${m.sender}\n\n📢 Channel: ${prefix}chjid https://whatsapp.com/channel/XXXX\n👥 Group: ${prefix}groupjid https://chat.whatsapp.com/XXXX`)
     } catch (err) {
-        console.error("Channel JID Error:", err);
-        reply("⚠️ Failed to get channel JID.");
+      console.error('JID Error:', err)
+      return reply(`⚠️ JID nahi mila: ${err.message}\n\n📢 ${prefix}chjid https://whatsapp.com/channel/XXXX\n👥 ${prefix}groupjid https://chat.whatsapp.com/XXXX`)
     }
 }
 break
