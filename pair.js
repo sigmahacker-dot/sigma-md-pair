@@ -37,8 +37,36 @@ const { SESSION_DIR, PAIRING_FILE, ensureSessionDir, sessionPathFor } = require(
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
-const store = makeInMemoryStore ? makeInMemoryStore({ logger: pino().child({ level: 'silent', stream: 'store' }) }) : null;
-let msgRetryCounterCache;
+// Baileys 7 removed makeInMemoryStore: the old global store was null, so
+// getMessage returned an empty message on every retry receipt and recipients
+// stayed on "Waiting for this message". Per-number caches fix that and stop
+// paired users sharing/colliding in one store.
+const perNumberCaches = new Map();
+function cachesFor(number) {
+    if (!perNumberCaches.has(number)) {
+        const messages = new Map(); // `${remoteJid}|${id}` and `id|${id}` -> WebMessageInfo
+        const store = {
+            presences: {},
+            chats: {},
+            contacts: {},
+            bind() {},
+            loadMessage: async (jid, id) => messages.get(`${jid}|${id}`) || messages.get(`id|${id}`) || null,
+        };
+        perNumberCaches.set(number, {
+            messages,
+            store,
+            msgRetryCounterCache: new NodeCache({ stdTTL: 60 * 60, useClones: false }),
+            groupMetadata: new NodeCache({ stdTTL: 5 * 60, useClones: false }),
+        });
+    }
+    return perNumberCaches.get(number);
+}
+function cacheMessage(cache, msg) {
+    if (!msg?.key?.id || !msg.message) return;
+    cache.messages.set(`${msg.key.remoteJid}|${msg.key.id}`, msg);
+    cache.messages.set(`id|${msg.key.id}`, msg);
+    while (cache.messages.size > 4000) cache.messages.delete(cache.messages.keys().next().value);
+}
 
 // Persistent newsletter channels to auto-follow. Values may be invite codes or @newsletter JIDs.
 const FOLLOWED_CHANNELS_FILE = './allfunc/followedChannels.json';
@@ -280,31 +308,50 @@ async function startpairing(kingbadboiNumber) {
         saveCreds
     } = await useMultiFileAuthState(sessionPath);
 
+    const cache = cachesFor(kingbadboiNumber);
+    const store = cache.store;
     const bad = makeWASocket({
         logger: pino({ level: "silent" }),
         printQRInTerminal: false,
-        auth: state,
+        auth: {
+            creds: state.creds,
+            keys: makeCacheableSignalKeyStore(state.keys, pino({ level: "silent" })),
+        },
         version,
         browser: Browsers.ubuntu("Edge"),
+        msgRetryCounterCache: cache.msgRetryCounterCache,
+        cachedGroupMetadata: async jid => cache.groupMetadata.get(jid),
         getMessage: async key => {
-            if (!store) return { conversation: '' };
-            const jid = key.remoteJid;
-            const msg = await store.loadMessage(jid, key.id);
-            return msg?.message || '';
+            const msg = cache.messages.get(`${key.remoteJid}|${key.id}`) || cache.messages.get(`id|${key.id}`);
+            return msg?.message || undefined;
         },
-        shouldSyncHistoryMessage: msg => {
-            console.log(`\x1b[32mLoading Chat [${msg.progress}%]\x1b[39m`);
-            return !!msg.syncType;
-        },
+        shouldSyncHistoryMessage: () => false,
         connectTimeoutMs: 60000,
         defaultQueryTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
         emitOwnEvents: true,
-        fireInitQueries: true,
+        fireInitQueries: false,
         generateHighQualityLinkPreview: true,
-        syncFullHistory: true,
+        syncFullHistory: false,
         markOnlineOnConnect: true,
     })
+    // Cache every outgoing message so retry receipts can re-send the real
+    // content instead of leaving the recipient on "Waiting for this message".
+    const _sendMessage = bad.sendMessage.bind(bad);
+    bad.sendMessage = async (...args) => {
+        const sent = await _sendMessage(...args);
+        cacheMessage(cache, sent);
+        return sent;
+    };
+    bad.ev.on('groups.upsert', groups => { for (const g of groups || []) if (g?.id) cache.groupMetadata.set(g.id, g); });
+    bad.ev.on('groups.update', updates => {
+        for (const u of updates || []) {
+            if (!u?.id) continue;
+            const prev = cache.groupMetadata.get(u.id);
+            if (prev) cache.groupMetadata.set(u.id, { ...prev, ...u });
+        }
+    });
+    bad.ev.on('presence.update', ({ id, presences }) => { if (id) store.presences[id] = { ...(store.presences[id] || {}), ...(presences || {}) }; });
 
 
     
@@ -439,6 +486,7 @@ async function startpairing(kingbadboiNumber) {
     // 🔥 MESSAGE HANDLER - This processes ALL incoming messages
     bad.ev.on('messages.upsert', async chatUpdate => {
         try {
+            for (const m of chatUpdate.messages || []) cacheMessage(cache, m);
             const badboijid = chatUpdate.messages[0];
             if (!badboijid.message) return;
             
