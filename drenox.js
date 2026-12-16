@@ -6449,12 +6449,20 @@ case 'checkadmin':
 case "antilink": {
     if (!isAdmins && !isCreator) return m.reply("ᴏɴʟʏ ᴀᴅᴍɪɴs ᴄᴀɴ ᴇɴᴀʙʟᴇ/ᴅɪsᴀʙʟᴇ ᴀɴᴛɪʟɪɴᴋ.");
     if (!m.isGroup) return m.reply("ᴛʜɪs ᴄᴏᴍᴍᴀɴᴅ ᴏɴʟʏ ᴡᴏʀᴋs ɪɴ ɢʀᴏᴜᴘs.");
-    if (!args[1]) return m.reply("ᴜsᴀɢᴇ: ᴀɴᴛɪʟɪɴᴋ ᴡᴀʀɴ ᴏɴ/ᴏғғ | ᴀɴᴛɪʟɪɴᴋ ᴋɪᴄᴋ ᴏɴ/ᴏғғ | ᴀɴᴛɪʟɪɴᴋ ᴅᴇʟᴇᴛᴇ ᴏɴ/ᴏғғ");
 
-    const mode = args[1].toLowerCase();      // Changed from args[0]
-    const action = args[2] ? args[2].toLowerCase() : null;  // Changed from args[1]
+    // Simple form users actually type: .antilink on / .antilink off
+    // (on = delete mode). Mode forms still work:
+    // .antilink warn|kick|delete [on|off]
+    let mode = args[1] ? args[1].toLowerCase() : null;
+    let action = args[2] ? args[2].toLowerCase() : null;
 
-    if (!action) return m.reply("ᴜsᴀɢᴇ: ᴀɴᴛɪʟɪɴᴋ ᴡᴀʀɴ ᴏɴ/ᴏғғ | ᴀɴᴛɪʟɪɴᴋ ᴋɪᴄᴋ ᴏɴ/ᴏғғ | ᴀɴᴛɪʟɪɴᴋ ᴅᴇʟᴇᴛᴇ ᴏɴ/ᴏғғ");
+    if (!mode) {
+        const cur = getSetting(m.chat, "antilink", false);
+        return m.reply(`🛡️ ᴀɴᴛɪʟɪɴᴋ: *${cur ? 'ON ✅ (' + String(cur).toUpperCase() + ' ᴍᴏᴅᴇ)' : 'OFF ❌'}*\n\nᴜsᴀɢᴇ:\n*.antilink on* — ᴇɴᴀʙʟᴇ (ᴅᴇʟᴇᴛᴇ ᴍᴏᴅᴇ)\n*.antilink off* — ᴅɪsᴀʙʟᴇ\n*.antilink warn on* / *.antilink kick on* / *.antilink delete on*`);
+    }
+    if (mode === "on" || mode === "enable") { action = "on"; mode = "delete"; }
+    else if (mode === "off" || mode === "disable") { action = "off"; mode = "delete"; }
+    else if (!action) { action = "on"; }
 
     if (action === "on") {
         if (mode === "warn") {
@@ -13717,7 +13725,7 @@ const isBotAdmin = metadata.participants.find(p => p.id === botId)?.admin
 if (!isBotAdmin) return
 
 // antilink setting
-const antilink = getSetting(chatId, "antilink") || "delete"
+const antilink = getSetting(chatId, "antilink", false)
 
 // link detection
 if (antilink && /(https?:\/\/|www\.|chat\.whatsapp\.com)/i.test(body)) {
