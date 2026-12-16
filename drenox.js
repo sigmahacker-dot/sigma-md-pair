@@ -30,6 +30,7 @@ const { SESSION_DIR: SIGMA_SESSION_DIR, PAIRING_FILE: SIGMA_PAIRING_FILE } = req
 const sigmaRoles = require('./roles');
 const sigmaBotMode = require('./botmode');
 const sigmaPro = require('./sigmapro');
+const { sendVoiceNote } = require('./voice-note');
 
 // ── Auto-react state (per paired number, persisted on the Volume) ──
 // Old system saved per-chat in ./setting.json (ephemeral, wiped on every
@@ -10519,7 +10520,10 @@ case 'tts': {
         const googleTTS = require('google-tts-api');
         const chunks = await googleTTS.getAllAudioBase64(text.slice(0, 1000), { lang: 'en', slow: false, host: 'https://translate.google.com' });
         const buffer = Buffer.concat(chunks.map(c => Buffer.from(c.base64, 'base64')));
-        await bad.sendMessage(m.chat, { audio: buffer, mimetype: 'audio/mpeg', ptt: true, fileName: 'tts.mp3' }, { quoted: m });
+        if (!buffer.length) throw new Error('empty TTS audio');
+        // Voice notes must be OGG/Opus — MP3 with ptt:true shows
+        // "something is wrong with the audio file" on the phone.
+        await sendVoiceNote(bad, m.chat, buffer, m);
         await bad.sendMessage(m.chat, { react: { text: '✅', key: m.key } });
 
     } catch (e) {
@@ -10560,12 +10564,9 @@ case 'tovn': {
         await reply('🎵 ᴄᴏɴᴠᴇʀᴛɪɴɢ ᴛᴏ ᴠᴏɪᴄᴇ ɴᴏᴛᴇ...');
         
         const media = await quoted.download();
-        
-        await bad.sendMessage(from, {
-            audio: media,
-            mimetype: 'audio/mpeg',
-            ptt: true
-        }, { quoted: m });
+
+        // Convert to OGG/Opus so the voice note actually plays
+        await sendVoiceNote(bad, from, media, m);
         
     } catch (error) {
         console.error('ToVN Error:', error);
@@ -11070,18 +11071,20 @@ case 'say':
 case 'ttts':
 case 'gtts': {
   if (!qtext) return reply('ᴡʜᴇʀᴇ ɪs ᴛʜᴇ ᴛᴇxᴛ?')
-  let texttts = text
-  const xeonrl = googleTTS.getAudioUrl(texttts, {
-    lang: "en",
-    slow: false,
-    host: "https://translate.google.com",
-  })
-  return bad.sendMessage(m.chat, {
-    audio: { url: xeonrl },
-    mimetype: 'audio/mp4',
-    ptt: true,
-    fileName: `${text}.mp3`,
-  }, { quoted: m })
+  try {
+    const chunks = await googleTTS.getAllAudioBase64(text.slice(0, 1000), {
+      lang: "en",
+      slow: false,
+      host: "https://translate.google.com",
+    })
+    const buffer = Buffer.concat(chunks.map(c => Buffer.from(c.base64, 'base64')))
+    if (!buffer.length) throw new Error('empty TTS audio')
+    // OGG/Opus voice note (MP3 + ptt:true does not play on WhatsApp)
+    return await sendVoiceNote(bad, m.chat, buffer, m)
+  } catch (e) {
+    console.error('[TTS] ERROR:', e)
+    return reply('❌ TTS failed: ' + e.message)
+  }
 }
 break
 
