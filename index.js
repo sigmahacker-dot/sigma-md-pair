@@ -75,6 +75,10 @@ app.get('/health', (req, res) => {
     res.json({ ok: true, service: 'SIGMA MD', version: 'zip-new-channels', paired: getPairedCount(), uptime: Math.floor(process.uptime()) });
 });
 
+app.get('/api/servers', (req, res) => {
+    res.json({ servers: [{ name: 'SIGMA MD — MAIN', region: 'Railway', linked: getPairedCount(), pairing: io.sockets.sockets.size }] });
+});
+
 app.get('/pair', (req, res) => {
     res.sendFile(path.join(__dirname, 'index.html'));
 });
@@ -135,7 +139,7 @@ setInterval(emitStats, 5000);
 // Listen for global pairing events
 if (global.pairEvents) {
     global.pairEvents.on('code', (data) => {
-        io.emit('pairing-code', data.code);
+        io.emit('pairing-code', { code: data.code, expiresIn: 150, number: data.number });
     });
 
     global.pairEvents.on('connected', (data) => {

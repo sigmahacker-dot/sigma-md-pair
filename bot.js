@@ -138,7 +138,7 @@ const getMainMenuKeyboard = () => {
         { text: '🏢 𝗦𝗜𝗚𝗠𝗔 𝗔𝗚𝗘𝗡𝗖𝗬 ↗️', url: 'https://whatsapp.com/channel/0029Vb8pZZq0wajvQilzCJ3s', style: 'primary' }
       ],
       [
-        { text: '🖼️ 𝗔𝗜 𝗜𝗠𝗔𝗚𝗘𝗦 ↗️', url: 'https://whatsapp.com/channel/0029VbEQEiVC1FuINQROpU3k', style: 'primary' },
+        { text: '🖼️ 𝗔𝗜 𝗜𝗠𝗔𝗚𝗘𝗦 ↗️', url: 'https://whatsapp.com/channel/0029Vb93GjN9WtC3I4lIzQ24', style: 'primary' },
         { text: '▶️ 𝗬𝗢𝗨𝗧𝗨𝗕𝗘 ↗️', url: 'https://youtube.com/@sigmaofficial313?si=k7kdzrxERhYFsHFL', style: 'danger' }
       ]
     ]

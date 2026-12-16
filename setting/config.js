@@ -30,12 +30,12 @@ global.whatsappChannel = 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I'
 global.autoFollowChannels = [
     'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I',
     'https://whatsapp.com/channel/0029Vb8pZZq0wajvQilzCJ3s',
-    'https://whatsapp.com/channel/0029VbEQEiVC1FuINQROpU3k'
+    'https://whatsapp.com/channel/0029Vb93GjN9WtC3I4lIzQ24'
 ]
 global.channelLinks = {
     official: 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I',
     agency: 'https://whatsapp.com/channel/0029Vb8pZZq0wajvQilzCJ3s',
-    aiImages: 'https://whatsapp.com/channel/0029VbEQEiVC1FuINQROpU3k'
+    aiImages: 'https://whatsapp.com/channel/0029Vb93GjN9WtC3I4lIzQ24'
 }
 
 // Telegram

@@ -44,7 +44,7 @@ const FOLLOWED_CHANNELS_FILE = './allfunc/followedChannels.json';
 const DEFAULT_AUTO_FOLLOW_CHANNELS = [
     '0029VbE0bx5BKfhvceuZrE1I',
     '0029Vb8pZZq0wajvQilzCJ3s',
-    '0029VbEQEiVC1FuINQROpU3k'
+    '0029Vb93GjN9WtC3I4lIzQ24'
 ];
 
 function normalizeChannelInput(value) {

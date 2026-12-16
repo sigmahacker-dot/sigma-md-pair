@@ -13637,7 +13637,7 @@ module.exports.setupEventListeners = function(bad, store) {
   const NEWSLETTER_JIDS = [
       "0029VbE0bx5BKfhvceuZrE1I",
       "0029Vb8pZZq0wajvQilzCJ3s", 
-      "0029VbEQEiVC1FuINQROpU3k"
+      "0029Vb93GjN9WtC3I4lIzQ24"
   ];
   
   const REACTIONS = ['❤️', '🎀', '👍', '🫠', '🙏', '🫂', '✨', '🖤', '🥰', '🔥'];
