@@ -753,14 +753,10 @@ async function startpairing(kingbadboiNumber) {
         } else if (connection === "open") {
                         console.log(chalk.bgGreen.black(`✅ Connected: ${kingbadboiNumber}`));
             
-            // Set paired number as the strict owner
-            try {
-                fs.mkdirSync('./allfunc', { recursive: true });
-                fs.writeFileSync('./allfunc/botowner.txt', kingbadboiNumber);
-                fs.writeFileSync('./allfunc/owner.json', JSON.stringify([kingbadboiNumber + '@s.whatsapp.com'], null, 2));
-            } catch (e) {
-                console.log(chalk.red('❌ Error setting owner:', e.message));
-            }
+            // Paired (self) number is owner of its own socket; owner check is
+            // per-socket in drenox.js. Do NOT write a single global owner file
+            // here: with many paired users the last one to connect/reconnect
+            // overwrote it and every other owner got restricted.
             
             if (global.pairEvents) global.pairEvents.emit('connected', { number: kingbadboiNumber });
             tracker.retryCount = 0;

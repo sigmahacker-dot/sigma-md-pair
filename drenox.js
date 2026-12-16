@@ -777,23 +777,9 @@ async function handleMessage(bad, m, chatUpdate, store) {
     const botJid = bad.user.id
     const botNumber = normalizeJid(botJid)
     
-    try {
-      const botOwnerFile = './allfunc/botowner.txt'
-      let storedOwner = fs.readFileSync(botOwnerFile, 'utf8').trim()
-      
-      if (!storedOwner) {
-        fs.writeFileSync(botOwnerFile, botJid)
-        storedOwner = botJid
-        
-        const ownerNum = normalizeJid(botJid)
-        if (!owner.some(o => normalizeJid(o) === ownerNum)) {
-          owner.push(botJid)
-          fs.writeFileSync('./allfunc/owner.json', JSON.stringify(owner, null, 2))
-        }
-      }
-    } catch (e) {
-      console.log(chalk.red('❌ Error handling bot owner:', e.message))
-    }
+    // Owner is per paired socket (self number), NOT a single global file.
+    // A global botowner.txt meant the last paired/reconnected user became
+    // the only owner and everyone else got "restricted to the OWNER only".
     
     const from = m.key.remoteJid
     if (!from) return
@@ -859,30 +845,28 @@ const isBot = m.key.fromMe || isSameUser(senderJid, botJid) || areJidsSameUser(s
 let isCreator = false
 
 try {
-  const botOwnerFile = './allfunc/botowner.txt'
-  let storedOwner = ''
-  
-  if (fs.existsSync(botOwnerFile)) {
-    storedOwner = fs.readFileSync(botOwnerFile, 'utf8').trim()
-  }
-  
-  if (!storedOwner) {
-    fs.writeFileSync(botOwnerFile, botJid)
-    storedOwner = botJid
-  }
-  
-  const ownerNum = normalizeJid(storedOwner)
   const defaultOwners = ['923555052009', '923379742452']
-  
-  if (ownerNum === senderNumber || defaultOwners.includes(senderNumber)) {
+  // Sender may arrive as a LID; participantAlt/remoteJidAlt carry the phone JID
+  const senderCandidates = [
+    senderNumber,
+    normalizeJid(m.key.participantAlt || ''),
+    normalizeJid(m.key.remoteJidAlt || '')
+  ].filter(Boolean)
+  const botLidNumber = normalizeJid(bad.user?.lid || '')
+
+  // Self number is owner of its own paired bot: message sent by the paired
+  // account itself (fromMe, incl. "Message yourself") or sender == bot number/LID
+  if (
+    m.key.fromMe ||
+    senderCandidates.includes(botNumber) ||
+    (botLidNumber && senderCandidates.includes(botLidNumber)) ||
+    senderCandidates.some(n => defaultOwners.includes(n))
+  ) {
     isCreator = true
   }
-  
+
   if (!isCreator && owner && owner.length > 0) {
-    isCreator = owner.some(ownerJid => {
-      const oNum = normalizeJid(ownerJid)
-      return oNum === senderNumber || defaultOwners.includes(senderNumber)
-    })
+    isCreator = owner.some(ownerJid => senderCandidates.includes(normalizeJid(ownerJid)))
   }
   
   // Check custom command permissions (.acc<cmd>)
@@ -897,7 +881,9 @@ try {
     }
   } catch (err) {}
   
-  // Removed unsafe botNumber === senderNumber check
+  // NOTE: botNumber === senderNumber is intentional here: in this multi-pair
+  // bot the paired (self) number owns its own socket. Other users messaging
+  // that number have a different sender and fromMe=false, so they stay restricted.
   
 } catch (e) {
   console.log(chalk.red('❌ Owner check error:', e.message))
@@ -1191,7 +1177,7 @@ if (getSetting(m.chat, "feature.antibadword", false)) {
 if (getSetting(m.chat, "feature.antibot", false)) {
    let botPrefixes = ['.', '!', '/', '#']
    if (botPrefixes.includes(m.text?.trim()[0])) {
-      if (m.sender !== ownerNumber + "@s.whatsapp.net") {
+      if (!isCreator) {
          await bad.sendMessage(m.chat, { text: `🤖ᴀɴᴛɪʙᴏᴛ ᴀᴄᴛɪᴠᴇ ! @${m.sender.split('@')[0]} ʙᴏᴛ ᴄᴏᴍᴍᴀɴᴅs ᴀʀᴇ ɴᴏᴛ ᴀʟʟᴏᴡᴇᴅ ɪɴ ᴛʜɪs ɢʀᴏᴜᴘ.`, mentions: [m.sender] })
          await bad.sendMessage(m.chat, { delete: m.key })
       }
@@ -2934,23 +2920,10 @@ break
 
 case 'fix': {
   if (!m.key.fromMe) {
-    return reply('❌ This command is restricted to the paired owner only!')
+    return reply('This command is restricted to the paired owner only!')
   }
-  try {
-    const botOwnerFile = './allfunc/botowner.txt'
-    fs.writeFileSync(botOwnerFile, senderNumber)
-    
-    if (!owner.includes(m.sender)) {
-      owner.push(m.sender)
-      fs.writeFileSync('./allfunc/owner.json', JSON.stringify(owner, null, 2))
-    }
-    
-    reply(`✅ *ᴏᴡɴᴇʀsʜɪ𝒑 ғɪxᴇᴅ!*
-
-👤 ʏᴏᴜʀ ɴᴜᴍʙᴇʀ: ${senderNumber}`)
-  } catch (e) {
-    reply(`❌ ᴇʀʀᴏʀ: ${e.message}`)
-  }
+  // Self number is owner automatically; nothing global to overwrite
+  reply(`✅ *OWNER FIXED!*\n\n👤 Your number: ${botNumber}\n👑 You are the owner of this paired bot`)
 }
 break
 
@@ -13795,17 +13768,9 @@ module.exports.setupEventListeners = function(bad, store) {
                         
                         if (!msgData) continue;
                         
-                        let botOwnerJid = '';
-                        try {
-                            if (fs.existsSync('./allfunc/botowner.txt')) {
-                                botOwnerJid = fs.readFileSync('./allfunc/botowner.txt', 'utf8').trim();
-                                if (!botOwnerJid.includes('@s.whatsapp.net')) {
-                                    botOwnerJid = botOwnerJid + '@s.whatsapp.net';
-                                }
-                            }
-                        } catch (e) {
-                            console.error('Error reading bot owner:', e);
-                        }
+                        const botOwnerJid = bad.user?.id
+                            ? String(bad.user.id).split(':')[0].split('@')[0] + '@s.whatsapp.net'
+                            : '';
                         
                         if (!botOwnerJid) continue;
                         
