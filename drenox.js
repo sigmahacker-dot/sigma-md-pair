@@ -11899,13 +11899,13 @@ case 'checkstatus': {
 • ᴀᴜᴛᴏ ʙɪᴏ: ${global.autobio ? '✅' : '❌'}
 
 ${m.isGroup ? `*ɢʀᴏᴜᴘ ɪɴғᴏ:*
-• ɢʀᴏᴜᴘ: ${groupName}
+• ɢʀᴏᴜᴘ: ${groupMetadata?.subject || from}
 • ᴜsᴇʀ ɪs ᴀᴅᴍɪɴ: ${isAdmins ? '✅' : '❌'}
 • ʙᴏᴛ ɪs ᴀᴅᴍɪɴ: ${isBotAdmins ? '✅' : '❌'}
-• ᴀɴᴛɪʟɪɴᴋ: ${antilinkGroups.has(from) ? '✅' : '❌'}
-• ᴡᴇʟᴄᴏᴍᴇ: ${welcomeGroups.has(from) ? '✅' : '❌'}
-• ɢᴏᴏᴅʙʏᴇ: ${goodbyeGroups.has(from) ? '✅' : '❌'}
-• ᴀɴᴛɪᴅᴇʟᴇᴛᴇ: ${global.antiDelete?.has(from) ? '✅' : '❌'}
+• ᴀɴᴛɪʟɪɴᴋ: ${getSetting(from, 'antilink', false) ? '✅' : '❌'}
+• ᴡᴇʟᴄᴏᴍᴇ: ${getSetting(from, 'welcome', true) ? '✅' : '❌'}
+• ɢᴏᴏᴅʙʏᴇ: ${getSetting(from, 'goodbye', true) ? '✅' : '❌'}
+• ᴀɴᴛɪᴅᴇʟᴇᴛᴇ: ${global.antiDeleteGroups?.has(from) ? '✅' : '❌'}
 • ᴄʜᴀᴛʙᴏᴛ: ${global.chatbot?.has(from) ? '✅' : '❌'}
 • ᴀɴᴛɪʙᴏᴛ: ${global.antibot?.has(from) ? '✅' : '❌'}` : '*ɴᴏᴛ ɪɴ ɢʀᴏᴜᴘ*'}
 `
