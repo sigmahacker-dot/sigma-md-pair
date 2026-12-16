@@ -90,6 +90,8 @@ const gracefulShutdown = (signal) => {
 };
 
 const BANNER_IMAGE = "https://files.catbox.moe/2c4kji.png";
+// ONLY channel link shown anywhere in this Telegram bot (official main channel).
+const MAIN_CHANNEL_URL = 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I';
 
 const checkUserJoinedChannels = async (userId) => joinedUsers.has(userId);
 
@@ -108,7 +110,7 @@ const sendChannelsRequiredMessage = async (chatId) => {
     caption: caption,
     reply_markup: {
       inline_keyboard: [
-        [{ text: '📢 𝗦𝗜𝗚𝗠𝗔 (𝗟𝗪𝗦) ↗️', url: 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I' }],
+        [{ text: '📢 𝗦𝗜𝗚𝗠𝗔 (𝗟𝗪𝗦) ↗️', url: MAIN_CHANNEL_URL }],
         [{ text: '✅ 𝗜 𝗛𝗔𝗩𝗘 𝗝𝗢𝗜𝗡𝗘𝗗', callback_data: 'check_join' }]
       ]
     }
@@ -116,25 +118,13 @@ const sendChannelsRequiredMessage = async (chatId) => {
 };
 
 // ========== MAIN MENU KEYBOARD ==========
+// User order: ONLY the PAIR button + ONE official main channel link.
+// No other channel/group/YouTube links anywhere in this bot.
 const getMainMenuKeyboard = () => {
   return {
     inline_keyboard: [
-      [
-        { text: '🔗 𝗖𝗢𝗡𝗡𝗘𝗖𝗧', callback_data: 'connect_menu' },
-        { text: '🔌 𝗗𝗜𝗦𝗖𝗢𝗡𝗡𝗘𝗖𝗧', callback_data: 'disconnect_menu' }
-      ],
-      [
-        { text: '📢 𝗧𝗘𝗟𝗘𝗚𝗥𝗔𝗠 𝗖𝗛𝗔𝗡𝗡𝗘𝗟 ↗️', url: 'https://t.me/teamsigmapack' },
-        { text: '👥 𝗚𝗥𝗢𝗨𝗣 ↗️', url: 'https://t.me/banproofsbyali' }
-      ],
-      [
-        { text: '💬 𝗦𝗜𝗚𝗠𝗔 𝗢𝗙𝗙𝗜𝗖𝗜𝗔𝗟 ↗️', url: 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I' },
-        { text: '🏢 𝗦𝗜𝗚𝗠𝗔 𝗔𝗚𝗘𝗡𝗖𝗬 ↗️', url: 'https://whatsapp.com/channel/0029Vb8pZZq0wajvQilzCJ3s' }
-      ],
-      [
-        { text: '🖼️ 𝗔𝗜 𝗜𝗠𝗔𝗚𝗘𝗦 ↗️', url: 'https://whatsapp.com/channel/0029Vb93GjN9WtC3I4lIzQ24' },
-        { text: '▶️ 𝗬𝗢𝗨𝗧𝗨𝗕𝗘 ↗️', url: 'https://youtube.com/@sigmaofficial313?si=k7kdzrxERhYFsHFL' }
-      ]
+      [{ text: '🔗 𝗣𝗔𝗜𝗥', callback_data: 'connect_menu' }],
+      [{ text: '📢 𝗢𝗙𝗙𝗜𝗖𝗜𝗔𝗟 𝗖𝗛𝗔𝗡𝗡𝗘𝗟 ↗️', url: MAIN_CHANNEL_URL }]
     ]
   };
 };
@@ -149,7 +139,7 @@ const sendMainMenu = async (chatId, editMessageId = null) => {
 ┃ 💎 𝗨𝗦𝗘𝗥 : Premium
 ┗━━━━━━━━━━━━━━━━━━━━━┈⊷
 
-╰┈➤ 🔥 𝗧𝗔𝗣 𝗢𝗡 𝗖𝗢𝗡𝗡𝗘𝗖𝗧
+╰┈➤ 🔥 𝗧𝗔𝗣 𝗢𝗡 𝗣𝗔𝗜𝗥
 ╰┈➤ 🔥 𝗣𝗨𝗧 𝗡𝗨𝗠𝗕𝗘𝗥
 
 ╰━━━━━━━━━━━━━┈⊷
@@ -229,7 +219,21 @@ const requestPairCode = async (chatId, text) => {
   const startedAt = Date.now();
   await fs.rm(PAIRING_FILE, { force: true }).catch(() => {});
 
-  const frame = (pct) => `┏━━〔 ⏳ 𝗚𝗘𝗡𝗘𝗥𝗔𝗧𝗜𝗡𝗚 ⏳ 〕━━┓\n┃\n┃  🔢 Number: ${text}\n┃  ${'█'.repeat(Math.round(pct / 10))}${'░'.repeat(10 - Math.round(pct / 10))} ${pct}%\n┃\n╰━━━━━━━━━━━━━┈⊷`;
+  // Hacking-terminal style loading animation (frames edit in place).
+  const hackStages = [
+    [0,   '>_ SIGMA TERMINAL v2.0'],
+    [10,  '[*] Initializing secure session...'],
+    [30,  '[*] Connecting to WhatsApp servers...'],
+    [50,  '[*] Encrypting pairing channel...'],
+    [70,  '[*] Injecting session keys...'],
+    [85,  '[*] Generating pairing code...'],
+    [100, '[+] ACCESS GRANTED ✔']
+  ];
+  const frame = (pct) => {
+    const lines = hackStages.filter(([at]) => pct >= at).map(([, line]) => '┃  ' + line).join('\n');
+    const bar = '█'.repeat(Math.round(pct / 10)) + '░'.repeat(10 - Math.round(pct / 10));
+    return `┏━━〔 💀 𝗦𝗜𝗚𝗠𝗔 𝗧𝗘𝗥𝗠𝗜𝗡𝗔𝗟 💀 〕━━┓\n┃\n┃  🔢 Target: ${text}\n┃\n${lines}\n┃\n┃  [${bar}] ${pct}%\n┃\n╰━━━━━━━━━━━━━┈⊷`;
+  };
   const genMsg = await bot.sendPhoto(chatId, BANNER_IMAGE, { caption: frame(0) });
   const editFrame = (pct) => bot.editMessageCaption(frame(pct), { chat_id: chatId, message_id: genMsg.message_id }).catch(() => {});
 
@@ -240,7 +244,7 @@ const requestPairCode = async (chatId, text) => {
     let code = null;
     for (let i = 0; i < 24 && !code; i++) {
       await sleep(1000);
-      await editFrame(Math.min(95, 25 + i * 5));
+      await editFrame(Math.min(95, 10 + i * 6));
       try {
         const cuObj = JSON.parse(await fs.readFile(PAIRING_FILE, 'utf-8'));
         const fresh = !cuObj.timestamp || new Date(cuObj.timestamp).getTime() >= startedAt - 5000;
@@ -252,7 +256,7 @@ const requestPairCode = async (chatId, text) => {
     if (!code) return pairErrorPhoto(chatId, 'Could not generate pairing code. Please try again.');
 
     return bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: `┏━━〔 ⚡ 𝗣𝗔𝗜𝗥𝗜𝗡𝗚 𝗖𝗢𝗗𝗘 ⚡ 〕━━┓\n┃\n┃  📱 Number: ${text}\n┃\n┃  🔑 Code: \`${code}\`\n┃\n┃  📋 Tap COPY CODE, then link in:\n┃  WhatsApp Settings > Linked Devices\n┃\n╰━━━━━━━━━━━━━┈⊷`,
+      caption: `┏━━〔 💀 𝗔𝗖𝗖𝗘𝗦𝗦 𝗚𝗥𝗔𝗡𝗧𝗘𝗗 💀 〕━━┓\n┃\n┃  📱 Number: ${text}\n┃\n┃  🔑 Code: \`${code}\`\n┃\n┃  📋 Tap COPY CODE, then link in:\n┃  WhatsApp Settings > Linked Devices\n┃\n╰━━━━━━━━━━━━━┈⊷`,
       parse_mode: 'Markdown',
       reply_markup: {
         inline_keyboard: [
@@ -333,7 +337,6 @@ bot.on('callback_query', async (callbackQuery) => {
 ┃  📱 Enter WhatsApp Number
 ┃  📝 Example: 923483849293
 ┃
-┃  🔄 Click CONNECT again to go back
 ┃
 ╰━━━━━━━━━━━━━┈⊷`;
 
