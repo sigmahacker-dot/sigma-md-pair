@@ -221,7 +221,7 @@ tlog('SIGMA MD terminal ready');tlog('waiting for target number…');
 
 fetch('/api/servers').then(r=>r.json()).then(d=>{
 document.getElementById('servers').innerHTML=d.servers.map(s=>
-'<div class="srv"><span class="nm">🖥 '+s.name+'</span><span class="meta">'+s.region+' · linked: '+s.linked+' · pairing: '+s.pairing+'</span><span class="badge">● LIVE</span></div>').join('')
+'<div class="srv"><span class="nm">🖥 '+s.name+'</span><span class="meta">'+s.region+' · paired: '+s.linked+' · online: '+(s.online??0)+' · pairing: '+s.pairing+'</span><span class="badge">● LIVE</span></div>').join('')
 }).catch(()=>{document.getElementById('servers').innerHTML='<div class="srv"><span class="meta">server status unavailable</span></div>'});
 
 const statusEl=document.getElementById('status'),go=document.getElementById('go'),phone=document.getElementById('phone');
