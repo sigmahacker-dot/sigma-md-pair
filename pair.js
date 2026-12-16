@@ -964,6 +964,8 @@ function smsg(bad, m, store) {
             const _botJid = bad.decodeJid(bad.user.id)
             const _botLid = bad.user.lid ? bad.decodeJid(bad.user.lid) : ''
             const _quotedAlt = bad.decodeJid(m.msg.contextInfo.participantAlt || '')
+            // Phone JID of the quoted author when sender is a LID (.dp etc.)
+            m.quoted.senderAlt = _quotedAlt
             m.quoted.fromMe = m.quoted.sender === _botJid || (!!_botLid && m.quoted.sender === _botLid) || _quotedAlt === _botJid
             // Reaction/delete need the real message key; it was never set,
             // so .react sent key:undefined and silently failed (own msgs too).
