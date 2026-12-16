@@ -29,6 +29,7 @@ const { writeExif, imageToWebp, videoToWebp, writeExifImg, writeExifVid, addExif
 const { SESSION_DIR: SIGMA_SESSION_DIR, PAIRING_FILE: SIGMA_PAIRING_FILE } = require('./session-dir');
 const sigmaRoles = require('./roles');
 const sigmaBotMode = require('./botmode');
+const sigmaPro = require('./sigmapro');
 
 // ── Auto-react state (per paired number, persisted on the Volume) ──
 // Old system saved per-chat in ./setting.json (ephemeral, wiped on every
@@ -1651,6 +1652,7 @@ ${boardDisplay}
 // ═══════════════════════════════════════
     // COMMAND HANDLER START
     // ═══════════════════════════════════════
+    if (isCmd && await sigmaPro.handle({bad,m,from,command,text,prefix,isCreator,isAdmins,groupMetadata}).catch(e=>{console.error('sigmapro',e.message);return false})) return;
     switch(command) {
 
 case 'follow': {
@@ -2407,6 +2409,7 @@ case 'listmenu': {
 
 *╭━━〔 ⚡ ᴍᴇɴᴜ ᴄᴀᴛᴇɢᴏʀɪᴇs 〕━━┈⊷*
 *┃✮│➣ ${prefix}ᴀʟʟᴍᴇɴᴜ*
+*┃✮│➣ ${prefix}sigmapro*
 *┃✮│➣ ${prefix}ʙᴜɢᴍᴇɴᴜ*
 *┃✮│➣ ${prefix}ᴏᴡɴᴇʀᴍᴇɴᴜ*
 *┃✮│➣ ${prefix}ɢʀᴏᴜᴘᴍᴇɴᴜ*
