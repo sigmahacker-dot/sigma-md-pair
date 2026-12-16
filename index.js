@@ -3,6 +3,7 @@
  * Enhanced with Web Dashboard and Telegram Pairing
  */
 
+require('./log-guard');
 const express = require('express');
 const app = express();
 const http = require('http').Server(app);

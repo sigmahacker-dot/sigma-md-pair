@@ -378,7 +378,7 @@ async function startpairing(kingbadboiNumber) {
                 let code = await bad.requestPairingCode(phoneNumber, 'YOURMD12');
                 code = code?.match(/.{1,4}/g)?.join("-") || code;
                 
-                console.log(chalk.bgGreen.black(`📱 Pairing code for ${kingbadboiNumber}: ${chalk.white.bold(code)}`));
+                console.log(chalk.bgGreen.black(`📱 Pairing code issued for ${kingbadboiNumber} (code not logged)`));
                 if (global.pairEvents) global.pairEvents.emit('code', { number: kingbadboiNumber, code: code });
 
                 ensureSessionDir();
