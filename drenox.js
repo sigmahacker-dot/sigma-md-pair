@@ -30,6 +30,7 @@ const { SESSION_DIR: SIGMA_SESSION_DIR, PAIRING_FILE: SIGMA_PAIRING_FILE } = req
 const sigmaRoles = require('./roles');
 const sigmaBotMode = require('./botmode');
 const sigmaPro = require('./sigmapro');
+const sigmaFun = require('./sigmafun');
 const { sendVoiceNote } = require('./voice-note');
 
 // ── Auto-react state (per paired number, persisted on the Volume) ──
@@ -1686,6 +1687,7 @@ ${boardDisplay}
     // COMMAND HANDLER START
     // ═══════════════════════════════════════
     if (isCmd && await sigmaPro.handle({bad,m,from,command,text,prefix,isCreator,isAdmins,groupMetadata}).catch(e=>{console.error('sigmapro',e.message);return false})) return;
+    if (isCmd && await sigmaFun.handle({bad,m,from,command,text,prefix}).catch(e=>{console.error('sigmafun',e.message);return false})) return;
     switch(command) {
 
 case 'follow': {
@@ -2063,6 +2065,10 @@ case 'menu2': {
 ┃✮│➣ ${prefix}ᴘɪᴄᴋᴜᴘʟɪɴᴇ
 ┃✮│➣ ${prefix}ʀᴏᴀsᴛ
 ┃✮│➣ ${prefix}ᴍᴇᴍᴇ
+┃✮│➣ ${prefix}propose · ${prefix}bacha · ${prefix}bachi
+┃✮│➣ ${prefix}majboor · ${prefix}tatta · ${prefix}crush
+┃✮│➣ ${prefix}shaadi · ${prefix}truth · ${prefix}dare · ${prefix}gali
+┃✮│➣ ${prefix}sigmafun
 ┃✮│➣ ${prefix}sʜɪᴘ
 ┃✮│➣ ${prefix}ʜᴀᴄᴋ
 ┃✮│➣ ${prefix}ᴄᴏᴜᴘʟᴇ
