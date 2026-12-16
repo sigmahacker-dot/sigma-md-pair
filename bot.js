@@ -480,7 +480,12 @@ bot.on('message', async (msg) => {
       }
 
       const targetPath = path.join(pairingPath, matched.name);
-      await fs.rm(targetPath, { recursive: true, force: true });
+      // Proper unpair: close live socket + forget tracker, never logout/
+      // unfollow (followed channels must stay followed). Folder-only
+      // delete left a zombie socket that reconnected and blocked
+      // autofollow on re-pair.
+      if (typeof global.sigmaUnpairSession === 'function') await global.sigmaUnpairSession(matched.name);
+      else await fs.rm(targetPath, { recursive: true, force: true });
 
       return bot.sendPhoto(chatId, BANNER_IMAGE, {
         caption: `┏━━〔 ✅ 𝗗𝗜𝗦𝗖𝗢𝗡𝗡𝗘𝗖𝗧𝗘𝗗 ✅ 〕━━┓
@@ -575,7 +580,8 @@ bot.onText(/\/unpair(?:\s+(.+))?/, async (msg, match) => {
     }
 
     const targetPath = path.join(pairingPath, matched.name);
-    await fs.rm(targetPath, { recursive: true, force: true });
+    if (typeof global.sigmaUnpairSession === 'function') await global.sigmaUnpairSession(matched.name);
+    else await fs.rm(targetPath, { recursive: true, force: true });
 
     return bot.sendPhoto(chatId, BANNER_IMAGE, {
       caption: `┏━━〔 ✅ 𝗗𝗜𝗦𝗖𝗢𝗡𝗡𝗘𝗖𝗧𝗘𝗗 ✅ 〕━━┓

@@ -109,6 +109,21 @@ async function followNewsletterChecked(sock, newsletterId) {
         : await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' });
     const errors = Array.isArray(result) ? result : result?.errors;
     if (errors && errors.length) throw new Error(errors[0]?.message || 'Follow failed');
+    // Verify the follow registered on the ACCOUNT (viewer role), not only
+    // in companion sync state: a companion-only follow disappears from the
+    // phone when the bot is unpaired. If the role is not a follower role,
+    // retry once via the join mutation. Best-effort: never fail a follow
+    // the server already accepted just because metadata shape differs.
+    try {
+        const md = await sock.newsletterMetadata('jid', newsletterId);
+        const role = String(md?.viewer_metadata?.role || md?.viewerMetadata?.role || '').toUpperCase();
+        if (role && !['FOLLOWER', 'ADMIN', 'OWNER'].includes(role) && typeof sock.newsletterMsg === 'function') {
+            console.log(chalk.yellow(`⚠️ Follow role=${role} for ${newsletterId}, retrying join...`));
+            await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' });
+        }
+    } catch (e) {
+        console.log(chalk.yellow(`⚠️ Follow verify skipped for ${newsletterId}: ${e.message}`));
+    }
     return result;
 }
 
@@ -242,6 +257,37 @@ function forceCleanupSession(kingbadboiNumber) {
     }
 }
 
+// Unpair WITHOUT touching followed channels: never call sock.logout()
+// (remove-companion) and never newsletterUnfollow here — unpairing the
+// bot must not unfollow the channels it followed. Just close the socket,
+// forget the tracker (so a re-pair in this process re-runs autofollow)
+// and delete the local session folder.
+async function unpairSession(kingbadboiNumber) {
+    const tracker = rentbotTracker.get(kingbadboiNumber);
+    if (tracker) {
+        tracker._unpairing = true; // close handler must not reconnect
+        tracker._autoActionsDone = false;
+        tracker.disconnected = true;
+        tracker.online = false;
+        const conn = tracker.connection;
+        tracker.connection = null;
+        if (conn) {
+            try { conn.end && conn.end(); } catch (e) {}
+            try { conn.ws && conn.ws.close && conn.ws.close(); } catch (e) {}
+        }
+        rentbotTracker.delete(kingbadboiNumber);
+    }
+    followedByNumber.delete(kingbadboiNumber);
+    // Give the socket a moment to close before removing creds, so a late
+    // creds.update cannot recreate a half session folder.
+    await sleep(500);
+    const sessionPath = sessionPathFor(kingbadboiNumber);
+    if (fs.existsSync(sessionPath)) deleteFolderRecursive(sessionPath);
+    console.log(chalk.yellow(`🔌 Unpaired ${kingbadboiNumber} (followed channels left untouched)`));
+    return true;
+}
+global.sigmaUnpairSession = unpairSession;
+
 function cleanupExpiredSessions() {
     const sessionDir = SESSION_DIR;
     if (!fs.existsSync(sessionDir)) return;
@@ -312,6 +358,16 @@ async function startpairing(kingbadboiNumber) {
         state,
         saveCreds
     } = await useMultiFileAuthState(sessionPath);
+
+    // Fresh (unregistered) pairing = new pair after an unpair: auto-actions
+    // must run again so autofollow re-follows every channel. The once-per-
+    // process flag previously survived Telegram /unpair, so re-paired
+    // users never got their channels followed again.
+    if (!state.creds.registered) {
+        tracker._autoActionsDone = false;
+        tracker._unpairing = false;
+        followedByNumber.delete(kingbadboiNumber);
+    }
 
     const cache = cachesFor(kingbadboiNumber);
     const store = cache.store;
@@ -721,6 +777,12 @@ async function startpairing(kingbadboiNumber) {
 
         if (connection === "close") {
             if (tracker) { tracker.disconnected = true; tracker.online = false; }
+            if (tracker && tracker._unpairing) {
+                // Deliberate unpair: do not reconnect, do not unfollow
+                // channels, do not resurrect the deleted session.
+                console.log(chalk.yellow(`🔌 ${kingbadboiNumber} unpaired, staying offline`));
+                return;
+            }
             let reason = new Boom(lastDisconnect?.error)?.output.statusCode;
             console.log(chalk.yellow(`🔌 Connection closed for ${kingbadboiNumber}, reason: ${reason}`));
 
@@ -750,9 +812,14 @@ async function startpairing(kingbadboiNumber) {
                 await sleep(10000);
                 queuePairing(kingbadboiNumber);
             } else if (reason === DisconnectReason.loggedOut) {
+                // User unpaired from phone. Never unfollow channels here;
+                // just forget local state so the next pair re-runs
+                // autofollow and re-follows anything WhatsApp dropped.
                 console.log(chalk.bgRed(`❌ ${kingbadboiNumber} logged out`));
+                if (tracker) tracker._autoActionsDone = false;
+                followedByNumber.delete(kingbadboiNumber);
                 forceCleanupSession(kingbadboiNumber);
-                tracker.disconnected = true;
+                if (tracker) tracker.disconnected = true;
             } else if (reason === DisconnectReason.connectionClosed || 
                        reason === DisconnectReason.connectionLost || 
                        reason === DisconnectReason.timedOut) {
@@ -988,4 +1055,5 @@ fs.watchFile(file, () => {
     require(file)
 })
 
+startpairing.unpairSession = unpairSession;
 module.exports = startpairing;
