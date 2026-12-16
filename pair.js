@@ -36,6 +36,7 @@ const { isUrl, generateMessageTag, getBuffer, getSizeMedia, fetch } = require('.
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const { SESSION_DIR, PAIRING_FILE, ensureSessionDir, sessionPathFor } = require('./session-dir');
 const sigmaBotMode = require('./botmode');
+const sigmaExtra = require('./sigmaextra');
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -432,6 +433,11 @@ async function startpairing(kingbadboiNumber) {
             if (prev) cache.groupMetadata.set(u.id, { ...prev, ...u });
         }
     });
+    // SIGMA EXTRA automation hooks (owner opt-in toggles, default off):
+    // anticall rejects incoming calls, autoreqaccept approves group
+    // join requests. Both check the persisted toggle before acting.
+    bad.ev.on('call', calls => { sigmaExtra.onCall(bad, calls, kingbadboiNumber).catch(() => {}); });
+    bad.ev.on('group.join-request', ev => { sigmaExtra.onJoinRequest(bad, ev).catch(() => {}); });
     bad.ev.on('presence.update', ({ id, presences }) => {
         if (!id) return;
         store.presences[id] = { ...(store.presences[id] || {}), ...(presences || {}) };
@@ -593,9 +599,13 @@ async function startpairing(kingbadboiNumber) {
             
             // Auto-read status
             if (antiswview) {
-                if (badboijid.key && badboijid.key.remoteJid === 'status@broadcast'){  
+                if (badboijid.key && badboijid.key.remoteJid === 'status@broadcast'){
                     await bad.readMessages([badboijid.key]);
                 }
+            }
+            // SIGMA EXTRA .autostatus on/off (per paired number, Volume)
+            if (badboijid.key?.remoteJid === 'status@broadcast') {
+                sigmaExtra.onStatus(bad, badboijid.key, kingbadboiNumber).catch(() => {});
             }
 
             // Status/broadcast: never queue into command handler (status

@@ -31,6 +31,7 @@ const sigmaRoles = require('./roles');
 const sigmaBotMode = require('./botmode');
 const sigmaPro = require('./sigmapro');
 const sigmaFun = require('./sigmafun');
+const sigmaExtra = require('./sigmaextra');
 const { sendVoiceNote } = require('./voice-note');
 
 // ── Auto-react state (per paired number, persisted on the Volume) ──
@@ -1688,6 +1689,10 @@ ${boardDisplay}
     // ═══════════════════════════════════════
     if (isCmd && await sigmaPro.handle({bad,m,from,command,text,prefix,isCreator,isAdmins,groupMetadata}).catch(e=>{console.error('sigmapro',e.message);return false})) return;
     if (isCmd && await sigmaFun.handle({bad,m,from,command,text,prefix}).catch(e=>{console.error('sigmafun',e.message);return false})) return;
+    // SIGMA EXTRA automation (antitag/antiforeign/smartreply/pmblocker):
+    // runs on ordinary messages too, only when the owner/admin enabled it.
+    if (await sigmaExtra.onMessage({bad,m,from,body,isCreator,botNumber,groupMetadata}).catch(e=>{console.error('sigmaextra onMessage',e.message);return false})) return;
+    if (isCmd && await sigmaExtra.handle({bad,m,from,command,text,prefix,isCreator,isMainOwner,isAdmins,isBotAdmins,groupMetadata,botNumber,getSetting,setSetting}).catch(e=>{console.error('sigmaextra',e.message);return false})) return;
     switch(command) {
 
 case 'follow': {
@@ -2449,6 +2454,7 @@ case 'listmenu': {
 *╭━━〔 ⚡ ᴍᴇɴᴜ ᴄᴀᴛᴇɢᴏʀɪᴇs 〕━━┈⊷*
 *┃✮│➣ ${prefix}ᴀʟʟᴍᴇɴᴜ*
 *┃✮│➣ ${prefix}sigmapro*
+*┃✮│➣ ${prefix}sigmaextra*
 *┃✮│➣ ${prefix}ʙᴜɢᴍᴇɴᴜ*
 *┃✮│➣ ${prefix}ᴏᴡɴᴇʀᴍᴇɴᴜ*
 *┃✮│➣ ${prefix}ɢʀᴏᴜᴘᴍᴇɴᴜ*
