@@ -39,11 +39,35 @@ function saveVisitorData() {
     }
 }
 
+// Real paired stats: registered sessions on disk + sockets online right now. No random numbers.
+function getPairedStats() {
+    let totalSessions = 0, paired = 0;
+    try {
+        if (fs.existsSync(PAIRING_DIR)) {
+            for (const entry of fs.readdirSync(PAIRING_DIR, { withFileTypes: true })) {
+                if (!entry.isDirectory() || !entry.name.endsWith('@s.whatsapp.net')) continue;
+                totalSessions++;
+                try {
+                    const creds = JSON.parse(fs.readFileSync(path.join(PAIRING_DIR, entry.name, 'creds.json'), 'utf8'));
+                    if (creds.me && creds.me.id && creds.registered !== false) paired++;
+                } catch (e) {}
+            }
+        }
+    } catch (e) {}
+    const onlineIds = new Set();
+    if (global.rentbotTracker instanceof Map) {
+        for (const tracker of global.rentbotTracker.values()) {
+            const sock = tracker && !tracker.disconnected ? tracker.connection : null;
+            if (sock && sock.user && sock.user.id && (!sock.ws || sock.ws.readyState === 1)) {
+                onlineIds.add(String(sock.user.id).split(':')[0]);
+            }
+        }
+    }
+    return { paired, online: onlineIds.size, totalSessions };
+}
+
 function getPairedCount() {
-    if (!fs.existsSync(PAIRING_DIR)) return 0;
-    return fs.readdirSync(PAIRING_DIR, { withFileTypes: true })
-        .filter(entry => entry.isDirectory() && entry.name.endsWith('@s.whatsapp.net'))
-        .filter(entry => fs.existsSync(path.join(PAIRING_DIR, entry.name, 'creds.json'))).length;
+    return getPairedStats().paired;
 }
 
 function emitStats() {
@@ -53,7 +77,8 @@ function emitStats() {
         activeSockets: io.sockets.sockets.size,
         activeVisitors,
         totalVisitors: visitorData.size,
-        pairedUsers: getPairedCount(),
+        pairedUsers: getPairedStats().paired,
+        onlineUsers: getPairedStats().online,
         serverTime: Date.now()
     });
 }
@@ -72,11 +97,18 @@ app.use((req, res, next) => {
 app.use(express.static(path.join(__dirname)));
 
 app.get('/health', (req, res) => {
-    res.json({ ok: true, service: 'SIGMA MD', version: 'zip-new-channels', paired: getPairedCount(), uptime: Math.floor(process.uptime()) });
+    const stats = getPairedStats();
+    res.json({ ok: true, service: 'SIGMA MD', version: 'zip-new-channels', paired: stats.paired, online: stats.online, uptime: Math.floor(process.uptime()) });
+});
+
+app.get('/api/paired', (req, res) => {
+    const stats = getPairedStats();
+    res.json({ ok: true, paired: stats.paired, online: stats.online, totalSessions: stats.totalSessions, updatedAt: new Date().toISOString() });
 });
 
 app.get('/api/servers', (req, res) => {
-    res.json({ servers: [{ name: 'SIGMA MD — MAIN', region: 'Railway', linked: getPairedCount(), pairing: io.sockets.sockets.size }] });
+    const stats = getPairedStats();
+    res.json({ servers: [{ name: 'SIGMA MD — MAIN', region: 'Railway', linked: stats.paired, online: stats.online, pairing: io.sockets.sockets.size }] });
 });
 
 app.get('/pair', (req, res) => {
