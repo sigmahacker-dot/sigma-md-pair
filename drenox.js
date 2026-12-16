@@ -26,6 +26,7 @@ const ytdl = require('@distube/ytdl-core')
 const GROQ_API_KEY = process.env.GROQ_API_KEY || ''; 
 //const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const { writeExif, imageToWebp, videoToWebp, writeExifImg, writeExifVid, addExif } = require('./allfunc/exif');
+const { SESSION_DIR: SIGMA_SESSION_DIR, PAIRING_FILE: SIGMA_PAIRING_FILE } = require('./session-dir');
 
 const API_KEY = 'free_key@maher_apis';
 const API_BASE = 'https://api.nexoracle.com/stalking';
@@ -3220,7 +3221,7 @@ case 'users': {
     await loading()
     try {
         // Real paired count: sirf registered sessions (creds.me.id), pairing-in-progress folders nahi
-        const sessionDir = './kingbadboitimewisher/pairing'
+        const sessionDir = SIGMA_SESSION_DIR
         let pairedCount = 0
         if (fs.existsSync(sessionDir)) {
             pairedCount = fs.readdirSync(sessionDir).filter(f => {
@@ -12044,7 +12045,7 @@ break;
         // ✅ Read pairing code safely
         let cuObj;
         try {
-            const cu = fs.readFileSync('./kingbadboitimewisher/pairing/pairing.json', 'utf-8');
+            const cu = fs.readFileSync(SIGMA_PAIRING_FILE, 'utf-8');
             cuObj = JSON.parse(cu);
         } catch (e) {
             return reply("⚠️ Pairing failed. Please try again.");
