@@ -3447,40 +3447,47 @@ break
       // ═══════════════════════════════════════
       // WELCOME COMMAND
       // ═══════════════════════════════════════
-case 'welcome': {
+case 'welcome':
+case 'goodbye': {
     if (!m.isGroup) return reply('ɢʀᴏᴜᴘ ᴏɴʟʏ.')
     if (!isAdmins && !isCreator) return reply('ᴀᴅᴍɪɴs ᴏɴʟʏ.')
-    if (!args[0]) return reply('ᴜsᴀɢᴇ: ᴡᴇʟᴄᴏᴍᴇ ᴏɴ/ᴏғғ')
-    
-    if (args[0].toLowerCase() === 'on') {
-        setSetting(m.chat, "welcome", true);
-        m.reply('✅ ᴡᴇʟᴄᴏᴍᴇ ᴍᴇssᴀɢᴇs ᴇɴᴀʙʟᴇᴅ!')
-    } else if (args[0].toLowerCase() === 'off') {
-        setSetting(m.chat, "welcome", false);
-        m.reply('❌ ᴡᴇʟᴄᴏᴍᴇ ᴍᴇssᴀɢᴇs ᴅɪsᴀʙʟᴇᴅ!')
+    const wgKey = command // 'welcome' | 'goodbye'
+    const wgArg = (args[1] || '').toLowerCase()
+    if (wgArg === 'on' || wgArg === 'off') {
+        setSetting(m.chat, wgKey, wgArg === 'on');
+        if (wgKey === 'welcome') { wgArg === 'on' ? global.welcomeGroups.add(m.chat) : global.welcomeGroups.delete(m.chat) }
+        else { wgArg === 'on' ? global.goodbyeGroups.add(m.chat) : global.goodbyeGroups.delete(m.chat) }
+        m.reply(wgArg === 'on'
+            ? `✅ ${wgKey === 'welcome' ? '👋 ᴡᴇʟᴄᴏᴍᴇ' : '👋 ɢᴏᴏᴅʙʏᴇ'} ᴍᴇssᴀɢᴇs ᴇɴᴀʙʟᴇᴅ ɪɴ ᴛʜɪs ɢʀᴏᴜᴘ!\n\n> 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧`
+            : `❌ ${wgKey === 'welcome' ? 'ᴡᴇʟᴄᴏᴍᴇ' : 'ɢᴏᴏᴅʙʏᴇ'} ᴍᴇssᴀɢᴇs ᴅɪsᴀʙʟᴇᴅ ɪɴ ᴛʜɪs ɢʀᴏᴜᴘ.`)
     } else {
-        reply('ᴜsᴀɢᴇ: ᴡᴇʟᴄᴏᴍᴇ ᴏɴ/ᴏғғ')
+        const wgOn = getSetting(m.chat, wgKey, true)
+        reply(`${wgKey === 'welcome' ? '👋 ᴡᴇʟᴄᴏᴍᴇ' : '👋 ɢᴏᴏᴅʙʏᴇ'}: ${wgOn ? '✅ ᴏɴ' : '❌ ᴏғғ'}\nᴜsᴀɢᴇ: .${wgKey} ᴏɴ/ᴏғғ`)
     }
 }
 break
 
-case 'goodbye': {
+case 'setwelcome':
+case 'setgoodbye': {
     if (!m.isGroup) return reply('ɢʀᴏᴜᴘ ᴏɴʟʏ.')
     if (!isAdmins && !isCreator) return reply('ᴀᴅᴍɪɴs ᴏɴʟʏ.')
-    if (!args[0]) return reply('ᴜsᴀɢᴇ: ɢᴏᴏᴅʙʏᴇ ᴏɴ/ᴏғғ')
-    
-    if (args[0].toLowerCase() === 'on') {
-        setSetting(m.chat, "goodbye", true);
-        m.reply('✅ ɢᴏᴏᴅʙʏᴇ ᴍᴇssᴀɢᴇs ᴇɴᴀʙʟᴇᴅ!')
-    } else if (args[0].toLowerCase() === 'off') {
-        setSetting(m.chat, "goodbye", false);
-        m.reply('❌ ɢᴏᴏᴅʙʏᴇ ᴍᴇssᴀɢᴇs ᴅɪsᴀʙʟᴇᴅ!')
-    } else {
-        reply('ᴜsᴀɢᴇ: ɢᴏᴏᴅʙʏᴇ ᴏɴ/ᴏғғ')
+    const swKey = command === 'setwelcome' ? 'welcome' : 'goodbye'
+    if (!text) {
+        const cur = getSetting(m.chat, swKey + 'Msg', '')
+        return reply(cur
+            ? `📝 ᴄᴜʀʀᴇɴᴛ ${swKey} ᴍᴇssᴀɢᴇ:\n${cur}\n\nᴄʜᴀɴɢᴇ: .${command} <ᴛᴇxᴛ>\nᴅᴇғᴀᴜʟᴛ: .${command} reset`
+            : `ᴜsᴀɢᴇ: .${command} <ᴛᴇxᴛ>\nᴘʟᴀᴄᴇʜᴏʟᴅᴇʀs: @user @group @count`)
     }
+    if (text.toLowerCase() === 'reset') {
+        setSetting(m.chat, swKey + 'Msg', '')
+        return m.reply(`✅ ${swKey} ᴍᴇssᴀɢᴇ ʀᴇsᴇᴛ ᴛᴏ ᴅᴇғᴀᴜʟᴛ.`)
+    }
+    setSetting(m.chat, swKey + 'Msg', text)
+    setSetting(m.chat, swKey, true)
+    m.reply(`✅ ${swKey} ᴍᴇssᴀɢᴇ sᴀᴠᴇᴅ & ᴇɴᴀʙʟᴇᴅ!\n\n${text}`)
 }
 break
-  
+
 case 'runtime':
 case 'alive': {
   const uptime = runtime(process.uptime());
@@ -13922,55 +13929,85 @@ if (antilink && /(https?:\/\/|www\.|chat\.whatsapp\.com)/i.test(body)) {
 };
 
 // ==================== SETUP EVENT LISTENERS ====================
-module.exports.setupEventListeners = function(bad, store) {
+function setupEventListeners(bad, store) {
+    if (bad._sigmaGroupListeners) return; // one registration per socket
+    bad._sigmaGroupListeners = true;
     bad.ev.on('group-participants.update', async (update) => {
         try {
             const { id, participants, action } = update;
             
-            const welcomeImage = "https://files.catbox.moe/2c4kji.png";
-            const goodbyeImage = "https://files.catbox.moe/2c4kji.png";
-            
-            for (let participant of participants) {
+            // Participant may be a string JID or (Baileys v7) an object
+            // with id/phoneNumber/lid. Normalize to a mentionable JID.
+            const normParticipant = async (p) => {
+                let jid = typeof p === 'string' ? p : (p?.phoneNumber || p?.id || p?.jid || '')
+                if (jid && !jid.includes('@')) jid = jid.replace(/[^0-9]/g, '') + '@s.whatsapp.net'
+                if (String(jid).endsWith('@lid')) {
+                    try {
+                        const pn = await bad.signalRepository?.lidMapping?.getPNForLID(jid)
+                        if (pn) jid = String(pn).includes('@') ? pn : pn + '@s.whatsapp.net'
+                    } catch {}
+                }
+                return jid
+            }
+            const botNum = String(bad.user?.id || '').split(':')[0].split('@')[0]
+            const botLid = String(bad.user?.lid || '').split(':')[0].split('@')[0]
+            const pktTime = () => new Date().toLocaleTimeString('en-US', { timeZone: 'Asia/Karachi', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })
+
+            // Screenshot-style card: member DP image + caption. If the DP
+            // or image send fails, fall back to plain text so the welcome
+            // message ALWAYS goes (dead image URL previously killed it).
+            const sendWelcomeCard = async (kind, participantJid) => {
+                let metadata = null
+                try { metadata = await bad.groupMetadata(id) } catch {}
+                const groupName = metadata?.subject || 'this group'
+                const membersCount = metadata?.participants?.length || 0
+                const num = String(participantJid).split('@')[0]
+                const custom = getSetting(id, kind + 'Msg', '')
+                let caption
+                if (custom) {
+                    caption = custom.replace(/@user/g, '@' + num).replace(/@group/g, groupName).replace(/@count/g, String(membersCount))
+                } else if (kind === 'welcome') {
+                    caption = `╭─ [ WELCOME ] ─●\n│\n│ 👋 Hey @${num}!\n│\n│ 🎉 Welcome to *${groupName}*\n│ 📊 You're member #${membersCount}\n│ 🕐 Joined: ${pktTime()}\n│\n╰─ [ SIGMA MD ] ─`
+                } else {
+                    caption = `╭─ [ GOODBYE ] ─●\n│\n│ 👋 @${num} left the group\n│\n│ 🎉 *${groupName}*\n│ 📊 Members now: ${membersCount}\n│ 🕐 Left: ${pktTime()}\n│\n╰─ [ SIGMA MD ] ─`
+                }
+                let pic = null
+                try { let picTimer; pic = await Promise.race([bad.profilePictureUrl(participantJid, 'image'), new Promise(r => { picTimer = setTimeout(() => r(null), 5000) })]); clearTimeout(picTimer) } catch {}
+                if (!pic) { try { pic = await bad.profilePictureUrl(id, 'image') } catch {} }
+                if (pic) {
+                    try {
+                        await bad.sendMessage(id, { image: { url: pic }, caption, mentions: [participantJid] })
+                        return
+                    } catch (e) { console.error(kind + ' image send failed, text fallback:', e.message) }
+                }
+                await bad.sendMessage(id, { text: caption, mentions: [participantJid] })
+            }
+
+            for (let rawParticipant of participants) {
+                const participant = await normParticipant(rawParticipant)
+                if (!participant) continue
+                const pNum = String(participant).split('@')[0]
                 if (action === 'add') {
-                    if (getSetting(id, "welcome", true)) {
-                        try {
-                            const metadata = await bad.groupMetadata(id);
-                            const membersCount = metadata.participants.length;
-                            const randomWelcome = welcomeMessages[Math.floor(Math.random() * welcomeMessages.length)];
-                            
-                            await bad.sendMessage(id, {
-                                image: { url: welcomeImage },
-                                caption: `*╭━━〔 👋 ᴡᴇʟᴄᴏᴍᴇ 〕━━┈⊷*
-┃
-┃ 🎉 @${participant.split('@')[0]} ᴊᴜsᴛ ᴊᴏɪɴᴇᴅ!
-┃
-┃ 📛 ɢʀᴏᴜᴘ: ${metadata.subject}
-┃ 👥 ᴛᴏᴛᴀʟ ᴍᴇᴍʙᴇʀs: ${membersCount}
-┃
-┃ 📢 ᴍᴇssᴀɢᴇ: ${randomWelcome}
-┃
-*╰━━━━━━━━━━━━━━━┈⊷*`,
-                                mentions: [participant]
-                            });
-                        } catch (error) {
-                            console.error('❌ Welcome error:', error);
-                        }
+                    // Don't welcome the bot itself when it's added to a group
+                    if (pNum !== botNum && pNum !== botLid && getSetting(id, "welcome", true)) {
+                        try { await sendWelcomeCard('welcome', participant) }
+                        catch (error) { console.error('❌ Welcome error:', error.message) }
                     }
-                    
+
                     if (getSetting(id, "antibot welcome", false)) {
                         try {
                             const isBot = participant.includes(':') || participant.includes('lid');
-                            
+
                             if (isBot) {
                                 const metadata = await bad.groupMetadata(id);
                                 const botAdmins = metadata.participants.filter(p => p.admin).map(p => p.id);
                                 const botJid = bad.user.id;
                                 const isBotAdmin = botAdmins.some(admin => {
                                     const adminNum = admin.replace(/[^0-9]/g, '');
-                                    const botNum = botJid.replace(/[^0-9]/g, '');
-                                    return adminNum === botNum;
+                                    const botNum2 = botJid.replace(/[^0-9]/g, '');
+                                    return adminNum === botNum2;
                                 });
-                                
+
                                 if (isBotAdmin && participant !== botJid) {
                                     await bad.groupParticipantsUpdate(id, [participant], 'remove');
                                     await bad.sendMessage(id, {
@@ -13982,30 +14019,11 @@ module.exports.setupEventListeners = function(bad, store) {
                             console.error('ᴀɴᴛɪ-ʙᴏᴛ ᴇʀʀᴏʀ:', err.message);
                         }
                     }
-                } 
+                }
                 else if (action === 'remove') {
-                    if (getSetting(id, "goodbye", true)) {
-                        try {
-                            const metadata = await bad.groupMetadata(id);
-                            const membersCount = metadata.participants.length;
-                            const randomGoodbye = goodbyeMessages[Math.floor(Math.random() * goodbyeMessages.length)];
-                            
-                            await bad.sendMessage(id, {
-                                image: { url: goodbyeImage },
-                                caption: `*╭━━〔 👋 ɢᴏᴏᴅʙʏᴇ 〕━━┈⊷*
-┃
-┃ 😢 @${participant.split('@')[0]} ʟᴇғᴛ ᴛʜᴇ ɢʀᴏᴜᴘ!
-┃
-┃ 👥 ᴍᴇᴍʙᴇʀs ɴᴏᴡ: ${membersCount}
-┃
-┃ 📢 ᴍᴇssᴀɢᴇ: ${randomGoodbye}
-┃
-*╰━━━━━━━━━━━━━━━┈⊷*`,
-                                mentions: [participant]
-                            });
-                        } catch (error) {
-                            console.error('❌ Goodbye error:', error);
-                        }
+                    if (pNum !== botNum && pNum !== botLid && getSetting(id, "goodbye", true)) {
+                        try { await sendWelcomeCard('goodbye', participant) }
+                        catch (error) { console.error('❌ Goodbye error:', error.message) }
                     }
                 }
                 else if (action === 'promote' || action === 'demote') {
@@ -14254,6 +14272,7 @@ module.exports.groupMetadataCache = groupMetadataCache;
 module.exports.refreshGroupMetadata = refreshGroupMetadata;
 module.exports.checkAdminStatus = checkAdminStatus;
 module.exports.resolveDpCandidates = resolveDpCandidates;
+module.exports.setupEventListeners = setupEventListeners;
 // ═══════════════════════════════════════════════════════════
 // FILE WATCHER
 // ═══════════════════════════════════════════════════════════

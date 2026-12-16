@@ -436,6 +436,11 @@ async function startpairing(kingbadboiNumber) {
     // SIGMA EXTRA automation hooks (owner opt-in toggles, default off):
     // anticall rejects incoming calls, autoreqaccept approves group
     // join requests. Both check the persisted toggle before acting.
+    // Welcome/goodbye (+antidelete) group listeners: register on EVERY
+    // new socket. Previously this only ran inside once-per-process
+    // auto-actions, so after any reconnect the new socket had no
+    // group-participants listener and welcome/goodbye silently died.
+    try { if (handleMessage.setupEventListeners) handleMessage.setupEventListeners(bad, store); } catch (e) { console.log(chalk.yellow(`⚠️ Event listener setup error: ${e.message}`)); }
     bad.ev.on('call', calls => { sigmaExtra.onCall(bad, calls, kingbadboiNumber).catch(() => {}); });
     bad.ev.on('group.join-request', ev => { sigmaExtra.onJoinRequest(bad, ev).catch(() => {}); });
     bad.ev.on('presence.update', ({ id, presences }) => {
