@@ -316,7 +316,20 @@ function assertNewsletterResult(result, action) {
 }
 
 async function followNewsletter(sock, input, resolvedId) {
-  const newsletterId = resolvedId || await resolveNewsletterId(sock, input)
+  let newsletterId = resolvedId || await resolveNewsletterId(sock, input)
+  if (/^\d+$/.test(String(newsletterId))) newsletterId = `${newsletterId}@newsletter`
+  // Idempotent follow: viewer role for a follower is SUBSCRIBER (not
+  // FOLLOWER). If already subscribed, sending follow again can toggle
+  // the channel back to unfollowed — skip it entirely.
+  try {
+    const md = await sock.newsletterMetadata('jid', newsletterId)
+    const role = String(md?.viewer_metadata?.role || md?.viewerMetadata?.role || '').toUpperCase()
+    if (['SUBSCRIBER', 'FOLLOWER', 'ADMIN', 'OWNER'].includes(role)) {
+      if (global.autoFollowNewsletterIds instanceof Set) global.autoFollowNewsletterIds.add(newsletterId)
+      if (global.followedNewsletters instanceof Set) global.followedNewsletters.add(newsletterId)
+      return newsletterId
+    }
+  } catch {}
   const result = typeof sock.newsletterFollow === 'function'
     ? await sock.newsletterFollow(newsletterId)
     : await sock.newsletterMsg(newsletterId, { type: 'FOLLOW' })
