@@ -8,14 +8,24 @@ const chalk = require('chalk');
 const { sleep } = require('./utils');
 const { BOT_TOKEN } = require('./token');
 const { autoLoadPairs } = require('./autoload');
+const { SESSION_DIR, PAIRING_FILE, ensureSessionDir } = require('./session-dir');
 const axios = require("axios")
 
-if (!BOT_TOKEN) { console.log('Telegram bot disabled: TELEGRAM_BOT_TOKEN not set'); module.exports = {}; return; }
+if (!BOT_TOKEN) { console.log('Telegram bot disabled: TELEGRAM_BOT_TOKEN not set in Railway Variables'); module.exports = { disabled: true }; return; }
 const bot = new TelegramBot(BOT_TOKEN, { polling: true });
-const adminFilePath = path.join(__dirname, 'kingbadboitimewisher', 'admin.json');
+ensureSessionDir();
+const adminFilePath = path.join(SESSION_DIR, 'admin.json');
+const joinedFilePath = path.join(SESSION_DIR, 'telegram-joined.json');
 let adminIDs = [];
 
 const userStates = new Map();
+const joinedUsers = new Set(); // users who tapped I HAVE JOINED on the Force Join gate
+try {
+  JSON.parse(fs2.readFileSync(joinedFilePath, 'utf8')).forEach(id => joinedUsers.add(id));
+} catch (e) {}
+const saveJoinedUsers = () => {
+  try { fs2.writeFileSync(joinedFilePath, JSON.stringify([...joinedUsers])); } catch (e) {}
+};
 
 const exists = async (filePath) => {
   try {
@@ -30,6 +40,7 @@ const loadAdminIDs = async () => {
   const ownerID = '8763895360';
   const defaultAdmins = [ownerID];
 
+  await fs.mkdir(path.dirname(adminFilePath), { recursive: true });
   if (!(await exists(adminFilePath))) {
     await fs.writeFile(adminFilePath, JSON.stringify(defaultAdmins, null, 2));
     adminIDs = defaultAdmins;
@@ -80,32 +91,16 @@ const gracefulShutdown = (signal) => {
 
 const BANNER_IMAGE = "https://files.catbox.moe/2c4kji.png";
 
-const checkUserJoinedChannels = async (userId) => {
-  const channels = ['@teamsigmapack'];
-  let allJoined = true;
-  for (const channel of channels) {
-    try {
-      const member = await bot.getChatMember(channel, userId);
-      if (['left', 'kicked'].includes(member.status)) {
-        allJoined = false;
-        break;
-      }
-    } catch {
-      allJoined = false;
-      break;
-    }
-  }
-  return allJoined;
-};
+const checkUserJoinedChannels = async (userId) => joinedUsers.has(userId);
 
 // ========== FORCE JOIN ==========
 const sendChannelsRequiredMessage = async (chatId) => {
   const caption = `┏━━〔 🚨 𝗙𝗢𝗥𝗖𝗘 𝗝𝗢𝗜𝗡 🚨 〕━━┓
 ┃
-┃  ⚠️ You must join all channels
+┃  ⚠️ You must follow our channel
 ┃     before using this bot!
 ┃
-┃  🔰 Join all channels below 👇
+┃  🔰 Follow the channel below 👇
 ┃
 ╰━━━━━━━━━━━━━┈⊷`;
 
@@ -113,9 +108,8 @@ const sendChannelsRequiredMessage = async (chatId) => {
     caption: caption,
     reply_markup: {
       inline_keyboard: [
-        [{ text: '📢 𝗖𝗛𝗔𝗡𝗡𝗘𝗟', url: 'https://t.me/teamsigmapack', style: 'primary' }],
-        [{ text: '👥 𝗚𝗥𝗢𝗨𝗣', url: 'https://t.me/sigmapart2', style: 'success' }],
-        [{ text: '✅ 𝗜 𝗛𝗔𝗩𝗘 𝗝𝗢𝗜𝗡𝗘𝗗', callback_data: 'check_join', style: 'success' }]
+        [{ text: '📢 𝗦𝗜𝗚𝗠𝗔 (𝗟𝗪𝗦) ↗️', url: 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I' }],
+        [{ text: '✅ 𝗜 𝗛𝗔𝗩𝗘 𝗝𝗢𝗜𝗡𝗘𝗗', callback_data: 'check_join' }]
       ]
     }
   });
@@ -126,20 +120,20 @@ const getMainMenuKeyboard = () => {
   return {
     inline_keyboard: [
       [
-        { text: '🔗 𝗖𝗢𝗡𝗡𝗘𝗖𝗧', url: 'https://sigma-md-bot-production.up.railway.app', style: 'danger' },
-        { text: '🔌 𝗗𝗜𝗦𝗖𝗢𝗡𝗡𝗘𝗖𝗧', callback_data: 'disconnect_menu', style: 'success' }
+        { text: '🔗 𝗖𝗢𝗡𝗡𝗘𝗖𝗧', callback_data: 'connect_menu' },
+        { text: '🔌 𝗗𝗜𝗦𝗖𝗢𝗡𝗡𝗘𝗖𝗧', callback_data: 'disconnect_menu' }
       ],
       [
-        { text: '📢 𝗧𝗘𝗟𝗘𝗚𝗥𝗔𝗠 𝗖𝗛𝗔𝗡𝗡𝗘𝗟 ↗️', url: 'https://t.me/teamsigmapack', style: 'success' },
-        { text: '👥 𝗚𝗥𝗢𝗨𝗣 ↗️', url: 'https://t.me/banproofsbyali', style: 'primary' }
+        { text: '📢 𝗧𝗘𝗟𝗘𝗚𝗥𝗔𝗠 𝗖𝗛𝗔𝗡𝗡𝗘𝗟 ↗️', url: 'https://t.me/teamsigmapack' },
+        { text: '👥 𝗚𝗥𝗢𝗨𝗣 ↗️', url: 'https://t.me/banproofsbyali' }
       ],
       [
-        { text: '💬 𝗦𝗜𝗚𝗠𝗔 𝗢𝗙𝗙𝗜𝗖𝗜𝗔𝗟 ↗️', url: 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I', style: 'primary' },
-        { text: '🏢 𝗦𝗜𝗚𝗠𝗔 𝗔𝗚𝗘𝗡𝗖𝗬 ↗️', url: 'https://whatsapp.com/channel/0029Vb8pZZq0wajvQilzCJ3s', style: 'primary' }
+        { text: '💬 𝗦𝗜𝗚𝗠𝗔 𝗢𝗙𝗙𝗜𝗖𝗜𝗔𝗟 ↗️', url: 'https://whatsapp.com/channel/0029VbE0bx5BKfhvceuZrE1I' },
+        { text: '🏢 𝗦𝗜𝗚𝗠𝗔 𝗔𝗚𝗘𝗡𝗖𝗬 ↗️', url: 'https://whatsapp.com/channel/0029Vb8pZZq0wajvQilzCJ3s' }
       ],
       [
-        { text: '🖼️ 𝗔𝗜 𝗜𝗠𝗔𝗚𝗘𝗦 ↗️', url: 'https://whatsapp.com/channel/0029Vb93GjN9WtC3I4lIzQ24', style: 'primary' },
-        { text: '▶️ 𝗬𝗢𝗨𝗧𝗨𝗕𝗘 ↗️', url: 'https://youtube.com/@sigmaofficial313?si=k7kdzrxERhYFsHFL', style: 'danger' }
+        { text: '🖼️ 𝗔𝗜 𝗜𝗠𝗔𝗚𝗘𝗦 ↗️', url: 'https://whatsapp.com/channel/0029Vb93GjN9WtC3I4lIzQ24' },
+        { text: '▶️ 𝗬𝗢𝗨𝗧𝗨𝗕𝗘 ↗️', url: 'https://youtube.com/@sigmaofficial313?si=k7kdzrxERhYFsHFL' }
       ]
     ]
   };
@@ -196,7 +190,7 @@ const sendGroupMessage = async (chatId, replyToMessageId = null) => {
     caption: caption,
     reply_markup: {
       inline_keyboard: [
-        [{ text: '🚀 𝗦𝗧𝗔𝗥𝗧 𝗡𝗢𝗪', url: `https://t.me/${botUsername}?start=pair`, style: 'success' }]
+        [{ text: '🚀 𝗦𝗧𝗔𝗥𝗧 𝗡𝗢𝗪', url: `https://t.me/${botUsername}?start=pair` }]
       ]
     }
   };
@@ -208,6 +202,72 @@ const sendGroupMessage = async (chatId, replyToMessageId = null) => {
   return bot.sendPhoto(chatId, BANNER_IMAGE, options);
 };
 
+
+// ========== PAIRING HELPER ==========
+const validatePairNumber = (text) => {
+  if (/[a-z]/i.test(text)) return 'Letters are not allowed! Send only numbers.';
+  if (!/^\d{7,15}$/.test(text)) return 'Please send a valid WhatsApp number. Example: 923483849293';
+  if (text.startsWith('0')) return 'Numbers starting with 0 not allowed. Please include country code.';
+  if (["252", "201"].includes(text.slice(0, 3))) return 'Numbers with this country code are not supported.';
+  return null;
+};
+
+const pairErrorPhoto = (chatId, message) => bot.sendPhoto(chatId, BANNER_IMAGE, {
+  caption: `┏━━〔 ❌ 𝗘𝗥𝗥𝗢𝗥 ❌ 〕━━┓\n┃\n┃  ${message}\n┃\n╰━━━━━━━━━━━━━┈⊷`,
+  reply_markup: { inline_keyboard: [[{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu' }]] }
+});
+
+// Loading animation -> fresh pairing code for THIS number -> Copy button.
+// Deletes any stale pairing.json first and only accepts a code whose
+// number matches and whose timestamp is after this request started.
+const requestPairCode = async (chatId, text) => {
+  const pairingFolder = ensureSessionDir();
+  const files = await fs.readdir(pairingFolder);
+  if (files.filter(f => f.endsWith('@s.whatsapp.net')).length >= 1000) {
+    return pairErrorPhoto(chatId, 'Pairing limit reached! Please try again later.');
+  }
+  const startedAt = Date.now();
+  await fs.rm(PAIRING_FILE, { force: true }).catch(() => {});
+
+  const frame = (pct) => `┏━━〔 ⏳ 𝗚𝗘𝗡𝗘𝗥𝗔𝗧𝗜𝗡𝗚 ⏳ 〕━━┓\n┃\n┃  🔢 Number: ${text}\n┃  ${'█'.repeat(Math.round(pct / 10))}${'░'.repeat(10 - Math.round(pct / 10))} ${pct}%\n┃\n╰━━━━━━━━━━━━━┈⊷`;
+  const genMsg = await bot.sendPhoto(chatId, BANNER_IMAGE, { caption: frame(0) });
+  const editFrame = (pct) => bot.editMessageCaption(frame(pct), { chat_id: chatId, message_id: genMsg.message_id }).catch(() => {});
+
+  try {
+    const startpairing = require('./pair.js');
+    await startpairing(text + "@s.whatsapp.net");
+
+    let code = null;
+    for (let i = 0; i < 24 && !code; i++) {
+      await sleep(1000);
+      await editFrame(Math.min(95, 25 + i * 5));
+      try {
+        const cuObj = JSON.parse(await fs.readFile(PAIRING_FILE, 'utf-8'));
+        const fresh = !cuObj.timestamp || new Date(cuObj.timestamp).getTime() >= startedAt - 5000;
+        if (cuObj.code && fresh && String(cuObj.number || '').replace(/\D/g, '') === text) code = cuObj.code;
+      } catch (e) {}
+    }
+    await editFrame(100);
+    await bot.deleteMessage(chatId, genMsg.message_id).catch(() => {});
+    if (!code) return pairErrorPhoto(chatId, 'Could not generate pairing code. Please try again.');
+
+    return bot.sendPhoto(chatId, BANNER_IMAGE, {
+      caption: `┏━━〔 ⚡ 𝗣𝗔𝗜𝗥𝗜𝗡𝗚 𝗖𝗢𝗗𝗘 ⚡ 〕━━┓\n┃\n┃  📱 Number: ${text}\n┃\n┃  🔑 Code: \`${code}\`\n┃\n┃  📋 Tap COPY CODE, then link in:\n┃  WhatsApp Settings > Linked Devices\n┃\n╰━━━━━━━━━━━━━┈⊷`,
+      parse_mode: 'Markdown',
+      reply_markup: {
+        inline_keyboard: [
+          [{ text: '📋 𝗖𝗢𝗣𝗬 𝗖𝗢𝗗𝗘', copy_text: { text: code } }],
+          [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu' }]
+        ]
+      }
+    });
+  } catch (error) {
+    console.error('PAIRING ERROR:', error);
+    await bot.deleteMessage(chatId, genMsg.message_id).catch(() => {});
+    return pairErrorPhoto(chatId, 'Pairing service temporarily unavailable. Try again later.');
+  }
+};
+
 // ========== START COMMAND ==========
 bot.onText(/\/start/, async (msg) => {
   const chatId = msg.chat.id;
@@ -217,6 +277,9 @@ bot.onText(/\/start/, async (msg) => {
     return sendGroupMessage(chatId, msg.message_id);
   }
 
+  if (!joinedUsers.has(msg.from.id)) {
+    return sendChannelsRequiredMessage(chatId);
+  }
   await sendMainMenu(chatId);
 });
 
@@ -238,19 +301,14 @@ bot.on('callback_query', async (callbackQuery) => {
   }
 
   if (data === 'check_join') {
-    const allJoined = await checkUserJoinedChannels(userId);
-    if (allJoined) {
-      await bot.answerCallbackQuery(callbackQuery.id, { 
-        text: '✅ Thanks for joining! Access granted.', 
-        show_alert: true
-      });
-      await sendMainMenu(chatId);
-    } else {
-      await bot.answerCallbackQuery(callbackQuery.id, { 
-        text: '❌ Please join ALL channels first!', 
-        show_alert: true
-      });
-    }
+    joinedUsers.add(userId);
+    saveJoinedUsers();
+    await bot.answerCallbackQuery(callbackQuery.id, {
+      text: '✅ Thanks for joining! Access granted.',
+      show_alert: true
+    });
+    await bot.deleteMessage(chatId, msg.message_id).catch(() => {});
+    await sendMainMenu(chatId);
     return;
   }
 
@@ -286,7 +344,7 @@ bot.on('callback_query', async (callbackQuery) => {
         message_id: msg.message_id,
         reply_markup: {
           inline_keyboard: [
-            [{ text: '🔙 𝗕𝗔𝗖𝗞', callback_data: 'back_to_menu', style: 'primary' }]
+            [{ text: '🔙 𝗕𝗔𝗖𝗞', callback_data: 'back_to_menu' }]
           ]
         }
       }
@@ -313,7 +371,7 @@ bot.on('callback_query', async (callbackQuery) => {
         message_id: msg.message_id,
         reply_markup: {
           inline_keyboard: [
-            [{ text: '🔙 𝗕𝗔𝗖𝗞', callback_data: 'back_to_menu', style: 'primary' }]
+            [{ text: '🔙 𝗕𝗔𝗖𝗞', callback_data: 'back_to_menu' }]
           ]
         }
       }
@@ -337,217 +395,20 @@ bot.onText(/\/pair(?:\s+(.+))?/, async (msg, match) => {
   const isGroup = msg.chat.type === 'group' || msg.chat.type === 'supergroup';
   const text = match[1]?.trim();
 
-  if (isGroup) {
-    return sendGroupMessage(chatId, msg.message_id);
-  }
-
-  const allJoined = await checkUserJoinedChannels(userId);
-
-  if (!allJoined) {
-    return sendChannelsRequiredMessage(chatId);
-  }
+  if (isGroup) return sendGroupMessage(chatId, msg.message_id);
+  if (!(await checkUserJoinedChannels(userId))) return sendChannelsRequiredMessage(chatId);
 
   if (!text) {
     userStates.set(userId, { step: 'awaiting_number' });
-
-    const caption = `┏━━〔 🔗 𝗪𝗛𝗔𝗧𝗦𝗔𝗣𝗣 𝗣𝗔𝗜𝗥𝗜𝗡𝗚 🔗 〕━━┓
-┃
-┃  📱 Enter WhatsApp Number
-┃  📝 Example: /pair 923483849293
-┃
-┃  🔄 Or just type the number
-┃
-╰━━━━━━━━━━━━━┈⊷`;
-
     return bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: caption,
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
-        ]
-      }
+      caption: `┏━━〔 🔗 𝗪𝗛𝗔𝗧𝗦𝗔𝗣𝗣 𝗣𝗔𝗜𝗥𝗜𝗡𝗚 🔗 〕━━┓\n┃\n┃  📱 Enter WhatsApp Number\n┃  📝 Example: /pair 923483849293\n┃\n┃  🔄 Or just type the number\n┃\n╰━━━━━━━━━━━━━┈⊷`,
+      reply_markup: { inline_keyboard: [[{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu' }]] }
     });
   }
-
-  if (/[a-z]/i.test(text)) {
-    return bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: `┏━━〔 ❌ 𝗘𝗥𝗥𝗢𝗥 ❌ 〕━━┓
-┃
-┃  Letters are not allowed!
-┃  Send only numbers.
-┃
-╰━━━━━━━━━━━━━┈⊷`
-    });
-  }
-
-  if (!/^\d{7,15}$/.test(text)) {
-    return bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: `┏━━〔 ❌ 𝗜𝗡𝗩𝗔𝗟𝗜𝗗 ❌ 〕━━┓
-┃
-┃  Please send a valid WhatsApp number
-┃  Example: 923483849293
-┃
-╰━━━━━━━━━━━━━┈⊷`
-    });
-  }
-
-  if (text.startsWith('0')) {
-    return bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: `┏━━〔 ❌ 𝗘𝗥𝗥𝗢𝗥 ❌ 〕━━┓
-┃
-┃  Numbers starting with 0 not allowed
-┃  Please include country code.
-┃
-╰━━━━━━━━━━━━━┈⊷`
-    });
-  }
-
-  const countryCode = text.slice(0, 3);
-  if (["252", "201"].includes(countryCode)) {
-    return bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: `┏━━〔 ❌ 𝗡𝗢𝗧 𝗦𝗨𝗣𝗣𝗢𝗥𝗧𝗘𝗗 ❌ 〕━━┓
-┃
-┃  Numbers with this country code
-┃  are not supported.
-┃
-╰━━━━━━━━━━━━━┈⊷`
-    });
-  }
-
-  const pairingFolder = path.join(__dirname, 'kingbadboitimewisher', 'pairing');
-  if (!(await exists(pairingFolder))) {
-    await fs.mkdir(pairingFolder, { recursive: true });
-  }
-
-  const files = await fs.readdir(pairingFolder);
-  const pairedCount = files.filter(f => f.endsWith('@s.whatsapp.net')).length;
-
-  if (pairedCount >= 1000) {
-    return bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: `┏━━〔 ❌ 𝗟𝗜𝗠𝗜𝗧 ❌ 〕━━┓
-┃
-┃  Pairing limit reached!
-┃  Please try again later.
-┃
-╰━━━━━━━━━━━━━┈⊷`
-    });
-  }
-
+  const err = validatePairNumber(text);
+  if (err) return pairErrorPhoto(chatId, err);
   userStates.delete(userId);
-
-  try {
-    const startpairing = require('./pair.js');
-    const Xreturn = text + "@s.whatsapp.net";
-
-    const genMsg = await bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: `┏━━〔 ⏳ 𝗚𝗘𝗡𝗘𝗥𝗔𝗧𝗜𝗡𝗚 ⏳ 〕━━┓
-┃
-┃  🔢 Number: ${text}
-┃
-┃  ⏳ Please wait...
-┃
-╰━━━━━━━━━━━━━┈⊷`
-    });
-
-    await startpairing(Xreturn);
-    await sleep(4000);
-
-    // Read pairing.json AFTER pair.js completes
-    const pairingFile = path.join(pairingFolder, 'pairing.json');
-
-    // Check if pairing.json exists
-    if (!(await exists(pairingFile))) {
-      await bot.deleteMessage(chatId, genMsg.message_id);
-      return bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `┏━━〔 ❌ 𝗙𝗔𝗜𝗟𝗘𝗗 ❌ 〕━━┓
-┃
-┃  Could not generate pairing code.
-┃  Please try again.
-┃
-╰━━━━━━━━━━━━━┈⊷`,
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
-          ]
-        }
-      });
-    }
-
-    const cu = await fs.readFile(pairingFile, 'utf-8');
-    let cuObj;
-    try {
-      cuObj = JSON.parse(cu);
-    } catch (e) {
-      await bot.deleteMessage(chatId, genMsg.message_id);
-      return bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `┏━━〔 ❌ 𝗙𝗔𝗜𝗟𝗘𝗗 ❌ 〕━━┓
-┃
-┃  Could not generate pairing code.
-┃  Please try again.
-┃
-╰━━━━━━━━━━━━━┈⊷`,
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
-          ]
-        }
-      });
-    }
-
-    // Check if code exists and is valid
-    if (!cuObj.code || cuObj.code === '' || cuObj.code === null || cuObj.code === undefined) {
-      await bot.deleteMessage(chatId, genMsg.message_id);
-      return bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `┏━━〔 ❌ 𝗙𝗔𝗜𝗟𝗘𝗗 ❌ 〕━━┓
-┃
-┃  Could not generate pairing code.
-┃  Please try again.
-┃
-╰━━━━━━━━━━━━━┈⊷`,
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
-          ]
-        }
-      });
-    }
-
-    delete require.cache[require.resolve('./pair.js')];
-
-    await bot.deleteMessage(chatId, genMsg.message_id);
-
-    // Send pairing code with code in monospace for easy copy
-    return bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: `┏━━〔 ⚡ 𝗣𝗔𝗜𝗥𝗜𝗡𝗚 𝗖𝗢𝗗𝗘 ⚡ 〕━━┓
-┃
-┃  📱 Number: ${text}
-┃
-┃  🔑 Code: \`${cuObj.code}\`
-┃
-┃  📋 Copy the code and link it in:
-┃  WhatsApp Settings > Linked Devices
-┃
-╰━━━━━━━━━━━━━┈⊷`,
-      parse_mode: 'Markdown',
-      reply_markup: {
-        inline_keyboard: [
-          [{ text: `📋 𝗖𝗢𝗣𝗬: ${cuObj.code}`, callback_data: `copy_code_${cuObj.code}`, style: 'success' }],
-          [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
-        ]
-      }
-    });
-
-  } catch (error) {
-    console.error('PAIR COMMAND ERROR:', error);
-    bot.sendPhoto(chatId, BANNER_IMAGE, {
-      caption: `┏━━〔 ❌ 𝗘𝗥𝗥𝗢𝗥 ❌ 〕━━┓
-┃
-┃  Pairing service temporarily
-┃  unavailable. Try again later.
-┃
-╰━━━━━━━━━━━━━┈⊷`
-    });
-  }
+  return requestPairCode(chatId, text);
 });
 
 // ========== TEXT MESSAGE HANDLER ==========
@@ -564,165 +425,11 @@ bot.on('message', async (msg) => {
   if (!userState) return;
 
   if (userState.step === 'awaiting_number') {
-    const phoneRegex = /^\d{7,15}$/;
-    if (!phoneRegex.test(text)) {
-      return bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `┏━━〔 ❌ 𝗜𝗡𝗩𝗔𝗟𝗜𝗗 ❌ 〕━━┓
-┃
-┃  Please send a valid number
-┃  Example: 923483849293
-┃
-╰━━━━━━━━━━━━━┈⊷`
-      });
-    }
-
     userStates.delete(userId);
-
-    const allJoined = await checkUserJoinedChannels(userId);
-
-    if (!allJoined) {
-      return sendChannelsRequiredMessage(chatId);
-    }
-
-    if (/[a-z]/i.test(text)) {
-      return bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `❌ Letters not allowed!`
-      });
-    }
-
-    if (text.startsWith('0')) {
-      return bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `❌ Numbers starting with 0 not allowed!`
-      });
-    }
-
-    const countryCode = text.slice(0, 3);
-    if (["252", "201"].includes(countryCode)) {
-      return bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `❌ This country code is not supported!`
-      });
-    }
-
-    const pairingFolder = path.join(__dirname, 'kingbadboitimewisher', 'pairing');
-    if (!(await exists(pairingFolder))) {
-      await fs.mkdir(pairingFolder, { recursive: true });
-    }
-
-    const files = await fs.readdir(pairingFolder);
-    const pairedCount = files.filter(f => f.endsWith('@s.whatsapp.net')).length;
-
-    if (pairedCount >= 1000) {
-      return bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `❌ Pairing limit reached!`
-      });
-    }
-
-    try {
-      const startpairing = require('./pair.js');
-      const Xreturn = text + "@s.whatsapp.net";
-
-      const genMsg = await bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `┏━━〔 ⏳ 𝗚𝗘𝗡𝗘𝗥𝗔𝗧𝗜𝗡𝗚 ⏳ 〕━━┓
-┃
-┃  🔢 Number: ${text}
-┃  ⏳ Please wait...
-┃
-╰━━━━━━━━━━━━━┈⊷`
-      });
-
-      await startpairing(Xreturn);
-      await sleep(4000);
-
-      const pairingFile = path.join(pairingFolder, 'pairing.json');
-
-      // Check if pairing.json exists
-      if (!(await exists(pairingFile))) {
-        await bot.deleteMessage(chatId, genMsg.message_id);
-        return bot.sendPhoto(chatId, BANNER_IMAGE, {
-          caption: `┏━━〔 ❌ 𝗙𝗔𝗜𝗟𝗘𝗗 ❌ 〕━━┓
-┃
-┃  Could not generate pairing code.
-┃  Please try again.
-┃
-╰━━━━━━━━━━━━━┈⊷`,
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
-            ]
-          }
-        });
-      }
-
-      const cu = await fs.readFile(pairingFile, 'utf-8');
-      let cuObj;
-      try {
-        cuObj = JSON.parse(cu);
-      } catch (e) {
-        await bot.deleteMessage(chatId, genMsg.message_id);
-        return bot.sendPhoto(chatId, BANNER_IMAGE, {
-          caption: `┏━━〔 ❌ 𝗙𝗔𝗜𝗟𝗘𝗗 ❌ 〕━━┓
-┃
-┃  Could not generate pairing code.
-┃  Please try again.
-┃
-╰━━━━━━━━━━━━━┈⊷`,
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
-            ]
-          }
-        });
-      }
-
-      // Check if code exists and is valid
-      if (!cuObj.code || cuObj.code === '' || cuObj.code === null || cuObj.code === undefined) {
-        await bot.deleteMessage(chatId, genMsg.message_id);
-        return bot.sendPhoto(chatId, BANNER_IMAGE, {
-          caption: `┏━━〔 ❌ 𝗙𝗔𝗜𝗟𝗘𝗗 ❌ 〕━━┓
-┃
-┃  Could not generate pairing code.
-┃  Please try again.
-┃
-╰━━━━━━━━━━━━━┈⊷`,
-          reply_markup: {
-            inline_keyboard: [
-              [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
-            ]
-          }
-        });
-      }
-
-      delete require.cache[require.resolve('./pair.js')];
-
-      await bot.deleteMessage(chatId, genMsg.message_id);
-
-      // Send pairing code with code in monospace for easy copy
-      return bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `┏━━〔 ⚡ 𝗣𝗔𝗜𝗥𝗜𝗡𝗚 𝗖𝗢𝗗𝗘 ⚡ 〕━━┓
-┃
-┃  📱 Number: ${text}
-┃  🔑 Code: \`${cuObj.code}\`
-┃
-┃  📋 Copy the code and link it in:
-┃  WhatsApp Settings > Linked Devices
-┃
-╰━━━━━━━━━━━━━┈⊷`,
-        parse_mode: 'Markdown',
-        reply_markup: {
-          inline_keyboard: [
-            [{ text: `📋 𝗖𝗢𝗣𝗬: ${cuObj.code}`, callback_data: `copy_code_${cuObj.code}`, style: 'success' }],
-            [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
-          ]
-        }
-      });
-
-    } catch (error) {
-      console.error('PAIRING ERROR:', error);
-      bot.sendPhoto(chatId, BANNER_IMAGE, {
-        caption: `❌ Pairing failed. Try again later.`
-      });
-    }
-    return;
+    if (!(await checkUserJoinedChannels(userId))) return sendChannelsRequiredMessage(chatId);
+    const err = validatePairNumber(text.trim());
+    if (err) return pairErrorPhoto(chatId, err);
+    return requestPairCode(chatId, text.trim());
   }
 
   if (userState.step === 'awaiting_disconnect_number') {
@@ -747,7 +454,7 @@ bot.on('message', async (msg) => {
 
     try {
       const jidSuffix = `${input}`;
-      const pairingPath = path.join(__dirname, 'kingbadboitimewisher', 'pairing');
+      const pairingPath = ensureSessionDir();
 
       if (!(await exists(pairingPath))) {
         return bot.sendPhoto(chatId, BANNER_IMAGE, {
@@ -781,7 +488,7 @@ bot.on('message', async (msg) => {
 ╰━━━━━━━━━━━━━┈⊷`,
         reply_markup: {
           inline_keyboard: [
-            [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
+            [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu' }]
           ]
         }
       });
@@ -820,7 +527,7 @@ bot.onText(/\/unpair(?:\s+(.+))?/, async (msg, match) => {
 ╰━━━━━━━━━━━━━┈⊷`,
         reply_markup: {
           inline_keyboard: [
-            [{ text: '🔙 𝗕𝗔𝗖𝗞', callback_data: 'back_to_menu', style: 'primary' }]
+            [{ text: '🔙 𝗕𝗔𝗖𝗞', callback_data: 'back_to_menu' }]
           ]
         }
       });
@@ -842,7 +549,7 @@ bot.onText(/\/unpair(?:\s+(.+))?/, async (msg, match) => {
     }
 
     const jidSuffix = `${input}`;
-    const pairingPath = path.join(__dirname, 'kingbadboitimewisher', 'pairing');
+    const pairingPath = ensureSessionDir();
 
     if (!(await exists(pairingPath))) {
       return bot.sendPhoto(chatId, BANNER_IMAGE, {
@@ -876,7 +583,7 @@ bot.onText(/\/unpair(?:\s+(.+))?/, async (msg, match) => {
 ╰━━━━━━━━━━━━━┈⊷`,
       reply_markup: {
         inline_keyboard: [
-          [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu', style: 'primary' }]
+          [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu' }]
         ]
       }
     });
@@ -891,7 +598,10 @@ bot.onText(/\/unpair(?:\s+(.+))?/, async (msg, match) => {
 
 // ========== POLLING ERROR HANDLER ==========
 bot.on('polling_error', (error) => {
-  console.error('Polling error:', error);
+  const code = error && error.response && error.response.statusCode;
+  if (code === 409) console.error('Telegram polling conflict (409): another instance is polling with the same token. Stop the old SIGMA-MD-BOT service.');
+  else if (code === 404 || code === 401) console.error('Telegram token rejected (' + code + '): set a fresh BotFather token as TELEGRAM_BOT_TOKEN in Railway Variables.');
+  else console.error('Polling error:', error.message || error);
 });
 
 // ========== BOT START ==========
@@ -902,8 +612,12 @@ bot.on('polling_error', (error) => {
   console.log(`RESTART #${restartCount + 1}`);
   process.env.RESTART_COUNT = String(restartCount + 1);
 
-  console.log('🤖 Telegram Bot is running...');
-  console.log('✅ Bot Username: @sigmaofficial313');
+  try {
+    const me = await bot.getMe();
+    console.log('🤖 Telegram Bot is running: @' + me.username);
+  } catch (e) {
+    console.error('❌ Telegram getMe failed — token invalid or revoked. Set a fresh BotFather token as TELEGRAM_BOT_TOKEN in Railway Variables.');
+  }
   console.log('✅ Features: /pair, /unpair, /start');
 })();
 
