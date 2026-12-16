@@ -7,3 +7,6 @@ sticker
 database
 .DS_Store
 package-lock.json
+
+# yt-dlp binary fetched at build time
+bin/

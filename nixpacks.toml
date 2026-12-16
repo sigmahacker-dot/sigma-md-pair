@@ -5,7 +5,7 @@ nixPkgs = ["nodejs_20", "ffmpeg", "yt-dlp", "python311"]
 cmds = ["npm install --legacy-peer-deps"]
 
 [phases.build]
-cmds = ["node --check drenox.js"]
+cmds = ["node --check drenox.js", "mkdir -p bin && (curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux -o bin/yt-dlp && chmod +x bin/yt-dlp && ./bin/yt-dlp --version || echo 'latest yt-dlp fetch failed, nix yt-dlp will be used')"]
 
 [start]
 cmd = "npm start"

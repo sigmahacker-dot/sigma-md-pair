@@ -383,24 +383,46 @@ const sigmaAutofollow = require('./autofollow')
 function loadAutoFollowList() { return sigmaAutofollow.load() }
 function saveAutoFollowList(channels) { return sigmaAutofollow.save(channels) }
 
-// yt-dlp downloader (installed via nixpacks) with API fallback handled by callers
-async function ytDlpDownload(url, audioOnly) {
+// yt-dlp downloader: latest binary in ./bin (fetched at build, see nixpacks.toml),
+// nix yt-dlp as fallback. Accepts a YouTube URL OR a plain search query
+// (e.g. ".video bailalinto song") which is resolved via ytsearch1:.
+async function ytDlpDownload(input, audioOnly) {
   const { execFile } = require('child_process')
   const fs2 = require('fs'); const path2 = require('path'); const os = require('os')
-  const dir = fs2.mkdtempSync(path2.join(os.tmpdir(), 'sigma-yt-'))
-  const out = path2.join(dir, 'media.%(ext)s')
-  const args = ['--no-playlist','--js-runtimes','node','--remote-components','ejs:github','-o',out]
-  if (audioOnly) args.push('-f','bestaudio[ext=m4a]/bestaudio','-x','--audio-format','mp3')
-  else args.push('-f','bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=720]+ba/b','--merge-output-format','mp4')
-  args.push(url)
-  await new Promise((res,rej)=>execFile('yt-dlp',args,{timeout:180000,maxBuffer:10*1024*1024},(e,so,se)=>e?rej(new Error((se||e.message).slice(-300))):res()))
-  const files = fs2.readdirSync(dir).filter(f=>!f.endsWith('.part'))
-  if (!files.length) throw new Error('yt-dlp produced no file')
-  const file = path2.join(dir, files[0])
-  const buf = fs2.readFileSync(file)
-  fs2.rmSync(dir,{recursive:true,force:true})
-  if (buf.length > 64*1024*1024) throw new Error('File too large (>64MB)')
-  return buf
+  const query = String(input || '').trim()
+  if (!query) throw new Error('No song name or link given')
+  const target = /^https?:\/\//i.test(query) ? query : `ytsearch1:${query}`
+  const localBin = path2.join(__dirname, 'bin', 'yt-dlp')
+  const bin = fs2.existsSync(localBin) ? localBin : 'yt-dlp'
+  // Railway/datacenter IPs often hit YouTube's bot check on the default web
+  // client; retry with alternate player clients that usually pass.
+  const clientSets = [null, 'android_vr,ios,mweb', 'tv,web_safari']
+  let lastErr = null
+  for (const clients of clientSets) {
+    const dir = fs2.mkdtempSync(path2.join(os.tmpdir(), 'sigma-yt-'))
+    try {
+      const out = path2.join(dir, 'media.%(ext)s')
+      const args = ['--no-playlist','--no-warnings','--socket-timeout','30','--retries','3',
+        '--max-filesize','64M','--js-runtimes','node','--remote-components','ejs:github','-o',out]
+      if (clients) args.push('--extractor-args', `youtube:player_client=${clients}`)
+      if (audioOnly) args.push('-f','bestaudio[ext=m4a]/bestaudio','-x','--audio-format','mp3')
+      else args.push('-f','bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720][ext=mp4]/bv*[height<=720]+ba/b','--merge-output-format','mp4')
+      args.push(target)
+      await new Promise((res,rej)=>execFile(bin,args,{timeout:180000,maxBuffer:10*1024*1024},(e,so,se)=>e?rej(new Error((se||so||e.message).slice(-400))):res()))
+      const files = fs2.readdirSync(dir).filter(f=>!f.endsWith('.part'))
+      if (!files.length) throw new Error('yt-dlp produced no file')
+      const buf = fs2.readFileSync(path2.join(dir, files[0]))
+      if (buf.length > 64*1024*1024) throw new Error('File too large (>64MB)')
+      if (buf.length < 1000) throw new Error('Downloaded file is empty')
+      return buf
+    } catch (e) {
+      lastErr = e
+      console.log(`[YT-DLP] attempt clients=${clients || 'default'} failed:`, e.message)
+    } finally {
+      fs2.rmSync(dir,{recursive:true,force:true})
+    }
+  }
+  throw lastErr || new Error('yt-dlp failed')
 }
 
 const welcomeMessages = [
@@ -6888,8 +6910,8 @@ case 'song': {
     let audioBuffer = null
     try { audioBuffer = await ytDlpDownload(video.url, true) } catch(e) { console.log('[PLAY] yt-dlp failed, trying APIs:', e.message) }
     
-    // API 1: Delirius API
-    try {
+    // API 1: Delirius API (only if yt-dlp failed)
+    if (!audioBuffer) try {
       const res = await axios.get(`https://delirius-api-oficial.vercel.app/download/ytmp3?url=${encodeURIComponent(video.url)}`, { timeout: 15000 })
       if (res.data && res.data.status && res.data.data?.download?.url) {
         const dlRes = await axios.get(res.data.data.download.url, { responseType: 'arraybuffer', timeout: 60000 })
@@ -7443,7 +7465,7 @@ break;
 // ═══════════════════════════════════════════════════════════
 case 'ytmp3':
 case 'ytaudio': {
-  if (!text) return reply(`*Usage:* ${prefix}ytmp3 <youtube url>`);
+  if (!text) return reply(`*Usage:* ${prefix}ytmp3 <song name or youtube url>`);
   
   await loading();
   
@@ -7478,7 +7500,7 @@ case 'ytmp4':
 case 'yt':
 case 'video':
 case 'ytvideo': {
-  if (!text) return reply(`*Usage:* ${prefix}ytmp4 <youtube url>`);
+  if (!text) return reply(`*Usage:* ${prefix}ytmp4 <song name or youtube url>`);
   
   await loading();
   
