@@ -27,6 +27,7 @@ const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
 //const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 const { writeExif, imageToWebp, videoToWebp, writeExifImg, writeExifVid, addExif } = require('./allfunc/exif');
 const { SESSION_DIR: SIGMA_SESSION_DIR, PAIRING_FILE: SIGMA_PAIRING_FILE } = require('./session-dir');
+const sigmaRoles = require('./roles');
 
 const API_KEY = 'free_key@maher_apis';
 const API_BASE = 'https://api.nexoracle.com/stalking';
@@ -841,33 +842,44 @@ const senderJid = m.sender
 // ✅ Bot check
 const isBot = m.key.fromMe || isSameUser(senderJid, botJid) || areJidsSameUser(senderJid, botJid)
 
-// ✅ Owner check
+// ✅ Owner / Admin / Pro check
+// Hierarchy: Main Owner (env OWNER_NUMBERS + defaults) > Bot Admin
+// (.addadmin) > Pro (.addpro) > paired self (owner of own socket only).
+// Legacy allfunc/owner.json is NOT trusted anymore: it held numbers added
+// by whoever paired last, so strangers in it had full owner access.
 let isCreator = false
+let isMainOwner = false
+let isBotAdmin = false
+let isPro = false
+let myRole = 'user'
+let mainOwnerNumbers = []
+let senderCandidates = []
 
 try {
   const defaultOwners = ['923555052009', '923379742452']
+  mainOwnerNumbers = [...new Set([...sigmaRoles.getEnvOwners(), ...defaultOwners])]
   // Sender may arrive as a LID; participantAlt/remoteJidAlt carry the phone JID
-  const senderCandidates = [
-    senderNumber,
+  senderCandidates = sigmaRoles.parseNumberList([
+    String(senderJid || '').endsWith('@lid') ? '' : senderNumber,
     normalizeJid(m.key.participantAlt || ''),
     normalizeJid(m.key.remoteJidAlt || '')
-  ].filter(Boolean)
+  ])
   const botLidNumber = normalizeJid(bad.user?.lid || '')
+  const role = sigmaRoles.roleOf(senderCandidates, mainOwnerNumbers)
+  isMainOwner = role === 'main'
+  isBotAdmin = isMainOwner || role === 'admin'
+  isPro = isBotAdmin || role === 'pro'
+  myRole = isMainOwner ? 'main' : role === 'admin' ? 'admin' : role === 'pro' ? 'pro' : 'user'
 
   // Self number is owner of its own paired bot: message sent by the paired
-  // account itself (fromMe, incl. "Message yourself") or sender == bot number/LID
-  if (
+  // account itself (fromMe, incl. "Message yourself") or sender == bot number/LID.
+  // Bot Admins / Main Owner get creator access on every paired socket.
+  const isPairedSelf =
     m.key.fromMe ||
     senderCandidates.includes(botNumber) ||
-    (botLidNumber && senderCandidates.includes(botLidNumber)) ||
-    senderCandidates.some(n => defaultOwners.includes(n))
-  ) {
-    isCreator = true
-  }
-
-  if (!isCreator && owner && owner.length > 0) {
-    isCreator = owner.some(ownerJid => senderCandidates.includes(normalizeJid(ownerJid)))
-  }
+    (botLidNumber && senderCandidates.includes(botLidNumber))
+  if (isPairedSelf && myRole === 'user') myRole = 'paired'
+  isCreator = isBotAdmin || isPairedSelf
   
   // Check custom command permissions (.acc<cmd>)
   try {
@@ -913,7 +925,7 @@ try {
       }
     }
     
-    const isPremium = (premium && premium.some(p => isSameUser(p, senderJid))) || isCreator
+    const isPremium = isPro || isCreator
     const isBanned = banned && banned.some(b => isSameUser(b, senderJid))
     
     const sender = m.isGroup ? (m.key.participant || m.participant) : m.key.remoteJid
@@ -950,6 +962,41 @@ if (global.autobio) {
     await bad.sendMessage(from, { text: decorated })
   }
 };
+
+
+    // ── Admin/Pro helpers ──
+    const roleLabel = (r) => ({ main: '👑 Main Owner', admin: '🛡️ Bot Admin', pro: '⭐ Pro', paired: '📱 Paired Owner (own number)', user: '👤 User' }[r] || '👤 User')
+    const resolveRoleTargets = async () => {
+      const invalid = []
+      let raw = []
+      const mentioned = Array.isArray(m.mentionedJid) ? m.mentionedJid.filter(Boolean) : []
+      if (mentioned.length) {
+        raw = mentioned.map(j => String(j).endsWith('@lid') ? '' : j)
+        if (raw.some(x => !x)) invalid.push('mention (LID — number likh kar do)')
+        raw = raw.filter(Boolean)
+        return { numbers: sigmaRoles.parseNumberList(raw), invalid }
+      }
+      const quotedSender = m.quoted?.sender || m.quoted?.key?.participant || ''
+      if (!text && quotedSender) {
+        const alt = m.quoted?.key?.participantAlt || m.quoted?.key?.remoteJidAlt || ''
+        const num = sigmaRoles.normalizeNumber(String(quotedSender).endsWith('@lid') ? alt : quotedSender)
+        if (!num) invalid.push('quoted user (LID — number likh kar do)')
+        return { numbers: num ? [num] : [], invalid }
+      }
+      // Typed numbers: comma/semicolon separated, or one number with spaces/dashes
+      const tokens = /[,;]/.test(text) ? text.split(/[,;]+/) : [text]
+      const numbers = []
+      for (const tok of tokens.map(t => t.trim()).filter(Boolean)) {
+        const num = sigmaRoles.normalizeNumber(tok)
+        if (!num) { invalid.push(tok); continue }
+        try {
+          const check = await bad.onWhatsApp(num + '@s.whatsapp.net')
+          if (Array.isArray(check) && !check.length) { invalid.push('+' + num); continue }
+        } catch (e) { /* network error: number accept kar lo, block na karo */ }
+        numbers.push(num)
+      }
+      return { numbers: [...new Set(numbers)], invalid }
+    }
 
     const menuCommands = ['menu', 'allmenu', 'downloadmenu', 'dlmenu', 'admin', 'adminmenu', 'gamemenu', 'stickermenu', 'gphelp', 'groupmenu', 'helpmenu', 'help']
     
@@ -2919,11 +2966,11 @@ case 'public': {
 break
 
 case 'fix': {
-  if (!m.key.fromMe) {
+  if (!m.key.fromMe && !isBotAdmin) {
     return reply('This command is restricted to the paired owner only!')
   }
   // Self number is owner automatically; nothing global to overwrite
-  reply(`✅ *OWNER FIXED!*\n\n👤 Your number: ${botNumber}\n👑 You are the owner of this paired bot`)
+  reply(`✅ *OWNER FIXED!*\n\n👤 Paired number: +${botNumber}\n🎭 Your role: *${roleLabel(myRole)}*\n\n• Main Owner list: ${prefix}admins\n• Apna role: ${prefix}myrole\n• Admin banao: ${prefix}addadmin <number> (Main Owner only)`)
 }
 break
 
@@ -3397,80 +3444,83 @@ case 'broadcast': {
 break
 
 
+case 'addadmin':
 case 'addowner':
 case 'setowner': {
-  if (!isCreator) return reply("╭━━〔 ᴀᴄᴄᴇss ᴅᴇɴɪᴇᴅ 〕━━┈⊷\n┃◈ ᴏᴡɴᴇʀ ᴏɴʟʏ ᴄᴏᴍᴍᴀɴᴅ\n╰━━━━━━━━━━━━━━━┈⊷")
-  if (!args[0]) return reply(`ᴜsᴀɢᴇ: ${prefix}${command} 234xxx`)
-  
-  let number = text.replace(/[^0-9]/g, '')
-  let checkNumber = await bad.onWhatsApp(number + "@s.whatsapp.net")
-  if (!checkNumber.length) return reply("❌ ɪɴᴠᴀʟɪᴅ ɴᴜᴍʙᴇʀ!")
-  
-  const newOwnerJid = number + "@s.whatsapp.net"
-  
-  if (!owner.some(o => isSameUser(o, newOwnerJid))) {
-    owner.push(newOwnerJid)
-    fs.writeFileSync('./allfunc/owner.json', JSON.stringify(owner, null, 2))
-  }
-  
-  if (!premium.some(p => isSameUser(p, newOwnerJid))) {
-    premium.push(newOwnerJid)
-    fs.writeFileSync('./allfunc/premium.json', JSON.stringify(premium, null, 2))
-  }
-  
-  reply(`✅ *ᴏᴡɴᴇʀ ᴀᴅᴅᴇᴅ!*\n\n👤 @${number}\n\n• ғᴜʟʟ ʙᴏᴛ ᴀᴄᴄᴇss ɢʀᴀɴᴛᴇᴅ\n• ᴘʀᴇᴍɪᴜᴍ ғᴇᴀᴛᴜʀᴇs ᴜɴʟᴏᴄᴋᴇᴅ`)
+  // Only Main Owner (env OWNER_NUMBERS / default) can create Bot Admins.
+  // Paired-self / .acc access is NOT enough — admins are global.
+  if (!isMainOwner) return reply(`❌ *Main Owner only!*\n\nSirf main owner (.addadmin) se bot admin bana sakta hai.\nApna role check: ${prefix}myrole`)
+  const targets = await resolveRoleTargets()
+  if (!targets.numbers.length) return reply(`*Usage:* ${prefix}addadmin <number>\n*Example:* ${prefix}addadmin 1480xxxxxxx\nYa kisi ko mention/reply karke ${prefix}addadmin likho.\nEk saath kai numbers comma se bhi de sakte ho.`)
+  const { added, already } = sigmaRoles.addToRole('admins', targets.numbers)
+  reply(`👑 *BOT ADMIN UPDATED!*\n${added.length ? `\n✅ Admin added:\n${added.map(n => '• +' + n).join('\n')}` : ''}${already.length ? `\nℹ️ Already admin:\n${already.map(n => '• +' + n).join('\n')}` : ''}${targets.invalid.length ? `\n❌ Invalid / WhatsApp par nahi:\n${targets.invalid.map(n => '• ' + n).join('\n')}` : ''}\n\n• Full bot access + Pro features unlocked\n• ${prefix}addpro se Pro users bana sakta hai\n• List: ${prefix}admins`)
 }
 break
 
+case 'removeadmin':
+case 'deladmin':
 case 'delowner':
 case 'delown': {
-  if (!isCreator) return reply("╭━━〔 ᴀᴄᴄᴇss ᴅᴇɴɪᴇᴅ 〕━━┈⊷\n┃◈ ᴏᴡɴᴇʀ ᴏɴʟʏ ᴄᴏᴍᴍᴀɴᴅ\n╰━━━━━━━━━━━━━━━┈⊷")
-  if (!args[0]) return reply(`ᴜsᴀɢᴇ: ${prefix}${command} 234xxx`)
-  
-  let number = text.replace(/[^0-9]/g, '')
-  const removeJid = number + "@s.whatsapp.net"
-  
-  owner = owner.filter(o => !isSameUser(o, removeJid))
-  premium = premium.filter(p => !isSameUser(p, removeJid))
-  
-  fs.writeFileSync('./allfunc/owner.json', JSON.stringify(owner, null, 2))
-  fs.writeFileSync('./allfunc/premium.json', JSON.stringify(premium, null, 2))
-  
-  reply(`✅ *ᴏᴡɴᴇʀ ʀᴇᴍᴏᴠᴇᴅ!*\n\n👤 @${number}\n\n• ʙᴏᴛ ᴀᴄᴄᴇss ʀᴇᴠᴏᴋᴇᴅ\n• ᴘʀᴇᴍɪᴜᴍ ʀᴇᴍᴏᴠᴇᴅ`)
+  if (!isMainOwner) return reply(`❌ *Main Owner only!*\n\nSirf main owner bot admin remove kar sakta hai.`)
+  const targets = await resolveRoleTargets()
+  if (!targets.numbers.length) return reply(`*Usage:* ${prefix}removeadmin <number>`)
+  const mainOnes = targets.numbers.filter(n => mainOwnerNumbers.includes(n))
+  const removable = targets.numbers.filter(n => !mainOwnerNumbers.includes(n))
+  const { removed, notFound } = sigmaRoles.removeFromRole('admins', removable)
+  reply(`🗑️ *BOT ADMIN UPDATED!*\n${removed.length ? `\n✅ Admin removed:\n${removed.map(n => '• +' + n).join('\n')}` : ''}${notFound.length ? `\nℹ️ Admin list mein nahi tha:\n${notFound.map(n => '• +' + n).join('\n')}` : ''}${mainOnes.length ? `\n👑 Main Owner remove nahi hota:\n${mainOnes.map(n => '• +' + n).join('\n')}` : ''}`)
 }
 break
 
+case 'admins':
+case 'listadmin':
+case 'adminlist':
+case 'owners': {
+  if (!isBotAdmin && !isCreator) return reply(`❌ *Admin only!*\n\nApna role check: ${prefix}myrole`)
+  const roles = sigmaRoles.loadRoles()
+  const envSet = sigmaRoles.getEnvOwners().length > 0
+  reply(`👑 *SIGMA MD — OWNERS & ADMINS*\n\n*Main Owner* (env OWNER_NUMBERS${envSet ? '' : ' — abhi set nahi!'} + default):\n${mainOwnerNumbers.map(n => '• +' + n).join('\n')}\n\n*Bot Admins (${roles.admins.length}):*\n${roles.admins.length ? roles.admins.map(n => '• +' + n).join('\n') : '• koi nahi — ' + prefix + 'addadmin <number>'}\n\n*Pro Users (${roles.pro.length}):* ${prefix}pros\n\nTumhara role: *${roleLabel(myRole)}*`)
+}
+break
+
+case 'addpro':
 case 'addpremium':
 case 'addprem': {
-  if (!isCreator) return reply("ᴏᴡɴᴇʀ ᴏɴʟʏ!")
-  if (!args[0]) return reply(`ᴜsᴀɢᴇ: ${prefix + command} 234xxx`)
-  
-  let number = qtext.split("|")[0].replace(/[^0-9]/g, '')
-  let ceknum = await bad.onWhatsApp(number + "@s.whatsapp.net")
-  if (!ceknum.length) return reply("ɪɴᴠᴀʟɪᴅ ɴᴜᴍʙᴇʀ!")
-  
-  premium.push(number)
-  fs.writeFileSync('./allfunc/premium.json', JSON.stringify(premium))
-  
-  reply("sᴜᴄᴄᴇss! ᴜsᴇʀ ᴀᴅᴅᴇᴅ ᴛᴏ ᴘʀᴇᴍɪᴜᴍ ✅")
+  if (!isBotAdmin) return reply(`❌ *Admin only!*\n\nSirf Main Owner / Bot Admin Pro bana sakta hai.\nApna role check: ${prefix}myrole`)
+  const targets = await resolveRoleTargets()
+  if (!targets.numbers.length) return reply(`*Usage:* ${prefix}addpro <number>\n*Example:* ${prefix}addpro 923xxxxxxxxx\nYa mention/reply karke ${prefix}addpro likho.`)
+  const rolesNow = sigmaRoles.loadRoles()
+  const alreadyAdmin = targets.numbers.filter(n => rolesNow.admins.includes(n) || mainOwnerNumbers.includes(n))
+  const toAdd = targets.numbers.filter(n => !alreadyAdmin.includes(n))
+  const { added, already } = sigmaRoles.addToRole('pro', toAdd)
+  reply(`⭐ *PRO UPDATED!*\n${added.length ? `\n✅ Pro added:\n${added.map(n => '• +' + n).join('\n')}` : ''}${already.length ? `\nℹ️ Already Pro:\n${already.map(n => '• +' + n).join('\n')}` : ''}${alreadyAdmin.length ? `\n👑 Already Admin/Owner (Pro se upar):\n${alreadyAdmin.map(n => '• +' + n).join('\n')}` : ''}${targets.invalid.length ? `\n❌ Invalid / WhatsApp par nahi:\n${targets.invalid.map(n => '• ' + n).join('\n')}` : ''}\n\nPro features unlocked ✅ List: ${prefix}pros`)
 }
 break
 
+case 'removepro':
+case 'delpro':
 case 'delpremium':
 case 'delprem': {
-  if (!isCreator) return reply("ᴏᴡɴᴇʀ ᴏɴʟʏ!")
-  if (!args[0]) return reply(`ᴜsᴀɢᴇ: ${prefix + command} 234xxx`)
-  
-  let number = qtext.split("|")[0].replace(/[^0-9]/g, '')
-  let indexPremium = premium.indexOf(number)
-  
-  if (indexPremium !== -1) {
-    premium.splice(indexPremium, 1)
-    fs.writeFileSync('./allfunc/premium.json', JSON.stringify(premium))
-    reply("sᴜᴄᴄᴇss! ᴜsᴇʀ ʀᴇᴍᴏᴠᴇᴅ ғʀᴏᴍ ᴘʀᴇᴍɪᴜᴍ ✅")
-  } else {
-    reply("ᴜsᴇʀ ɪs ɴᴏᴛ ɪɴ ᴛʜᴇ ᴘʀᴇᴍɪᴜᴍ ʟɪsᴛ.")
-  }
+  if (!isBotAdmin) return reply(`❌ *Admin only!*\n\nSirf Main Owner / Bot Admin Pro remove kar sakta hai.`)
+  const targets = await resolveRoleTargets()
+  if (!targets.numbers.length) return reply(`*Usage:* ${prefix}removepro <number>`)
+  const { removed, notFound } = sigmaRoles.removeFromRole('pro', targets.numbers)
+  reply(`🗑️ *PRO UPDATED!*\n${removed.length ? `\n✅ Pro removed:\n${removed.map(n => '• +' + n).join('\n')}` : ''}${notFound.length ? `\nℹ️ Pro list mein nahi tha:\n${notFound.map(n => '• +' + n).join('\n')}` : ''}`)
+}
+break
+
+case 'pros':
+case 'listpro':
+case 'prolist': {
+  if (!isBotAdmin && !isCreator) return reply(`❌ *Admin only!*\n\nApna role check: ${prefix}myrole`)
+  const roles = sigmaRoles.loadRoles()
+  reply(`⭐ *PRO USERS (${roles.pro.length})*\n\n${roles.pro.length ? roles.pro.map(n => '• +' + n).join('\n') : '• koi nahi — ' + prefix + 'addpro <number>'}\n\nAdmins ko Pro features automatic milte hain.`)
+}
+break
+
+case 'myrole':
+case 'role':
+case 'whoami': {
+  reply(`👤 *YOUR SIGMA MD ROLE*\n\n• Number: ${senderCandidates.length ? '+' + senderCandidates[0] : 'LID (number hidden)'}\n• Role: *${roleLabel(myRole)}*\n• Pro features: ${isPremium ? '✅ unlocked' : '❌ locked'}\n\n${myRole === 'main' ? `Tum Main Owner ho — ${prefix}addadmin / ${prefix}addpro / ${prefix}admins sab chale ga.` : myRole === 'admin' ? `Tum Bot Admin ho — ${prefix}addpro chale ga, admin sirf Main Owner banata hai.` : myRole === 'pro' ? 'Tum Pro user ho — pro features unlocked hain.' : myRole === 'paired' ? 'Tum apne paired number ke owner ho. Bot Admin/Pro ke liye Main Owner se kaho.' : 'Normal user. Pro/Admin ke liye Main Owner se kaho.'}`)
 }
 break
 
