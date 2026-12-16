@@ -2266,10 +2266,13 @@ case 'mymenu': {
 ┃✮│➣ ${prefix}ʙʀᴏᴀᴅᴄᴀsᴛ
 ┃✮│➣ ${prefix}sᴇᴛᴘᴘʙᴏᴛ
 ┃✮│➣ ${prefix}ᴀᴜᴛᴏʙɪᴏ
-┃✮│➣ ${prefix}ᴀᴅᴅᴏᴡɴᴇʀ
-┃✮│➣ ${prefix}ᴅᴇʟᴏᴡɴᴇʀ
-┃✮│➣ ${prefix}ᴀᴅᴅᴘʀᴇᴍ
-┃✮│➣ ${prefix}ᴅᴇʟᴘʀᴇᴍ
+┃✮│➣ ${prefix}addadmin <number>
+┃✮│➣ ${prefix}removeadmin <number>
+┃✮│➣ ${prefix}admins
+┃✮│➣ ${prefix}addpro <number>
+┃✮│➣ ${prefix}removepro <number>
+┃✮│➣ ${prefix}pros
+┃✮│➣ ${prefix}myrole
 ┃✮│➣ ${prefix}ʀᴜɴᴛɪᴍᴇ
 ┃✮│➣ ${prefix}sᴘᴇᴇᴅ
 ┃✮│➣ ${prefix}ɢᴇᴛᴘᴘ
