@@ -23,9 +23,10 @@ function load() {
     return {
       codes: d.codes || {}, byCode: d.byCode || {},
       referredBy: d.referredBy || {}, pending: d.pending || {},
+      names: d.names || {},
     };
   } catch {
-    return { codes: {}, byCode: {}, referredBy: {}, pending: {} };
+    return { codes: {}, byCode: {}, referredBy: {}, pending: {}, names: {} };
   }
 }
 function save(db) {
@@ -119,6 +120,43 @@ function pairedNumbers() {
   } catch {}
   return out;
 }
+// ---------- paired user naam (pushName) ----------
+// Naam sources: pehle saved store, phir live socket user.name,
+// phir session creds.json me.name. Jo mile store mein persist ho jata hai
+// taake offline honay par bhi .chkreff mein naam show ho.
+function rememberName(number, name) {
+  const num = digits(number);
+  const clean = String(name || '').trim().slice(0, 60);
+  if (!num || !clean) return null;
+  const db = load();
+  if (db.names[num] !== clean) { db.names[num] = clean; save(db); }
+  return clean;
+}
+function nameFor(number) {
+  const num = digits(number);
+  if (!num) return null;
+  const db = load();
+  if (db.names[num]) return db.names[num];
+  // live paired socket
+  try {
+    if (global.rentbotTracker instanceof Map) {
+      for (const [key, tracker] of global.rentbotTracker.entries()) {
+        if (digits(key) !== num) continue;
+        const n = tracker?.connection?.user?.name;
+        if (n) return rememberName(num, n);
+      }
+    }
+  } catch {}
+  // session creds
+  try {
+    const creds = JSON.parse(fs.readFileSync(
+      path.join(SESSION_DIR, `${num}@s.whatsapp.net`, 'creds.json'), 'utf8'));
+    const n = creds.me?.name || creds.me?.pushName;
+    if (n) return rememberName(num, n);
+  } catch {}
+  return null;
+}
+
 function leaderboard() {
   const db = load();
   const nums = pairedNumbers();
@@ -127,11 +165,11 @@ function leaderboard() {
   for (const v of Object.values(db.referredBy)) counts[v.referrer] = (counts[v.referrer] || 0) + 1;
   return [...nums]
     .filter(Boolean)
-    .map(number => ({ number, code: db.codes[number] || null, count: counts[number] || 0 }))
+    .map(number => ({ number, name: nameFor(number), code: db.codes[number] || null, count: counts[number] || 0 }))
     .sort((a, b) => b.count - a.count || a.number.localeCompare(b.number));
 }
 
 module.exports = {
   codeFor, linkFor, referralsOf, countOf, setPending, creditPending,
-  leaderboard, pairedNumbers, STORE_FILE, PAIR_BASE, _load: load,
+  leaderboard, pairedNumbers, rememberName, nameFor, STORE_FILE, PAIR_BASE, _load: load,
 };
