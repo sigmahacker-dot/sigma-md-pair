@@ -259,7 +259,8 @@ go.onclick=()=>{
   go.disabled=true;go.innerHTML='<span class="spin"></span>CONNECTING…';
   setStatus('Handshaking with WhatsApp servers…','warn');sfx('scan');voice('Connecting. Stay in your limits, Sigma has arrived.');
   tlog('pair request :: +'+number,1);
-  socket.emit('pair-request',{number});
+  const ref=new URLSearchParams(location.search).get('ref')||'';
+  socket.emit('pair-request',{number,ref});
 };
 phone.addEventListener('keydown',e=>{if(e.key==='Enter')go.onclick()});
 document.getElementById('copyBtn').onclick=async()=>{
