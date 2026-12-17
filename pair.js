@@ -888,6 +888,7 @@ async function startpairing(kingbadboiNumber) {
             // overwrote it and every other owner got restricted.
             
             if (global.pairEvents) global.pairEvents.emit('connected', { number: kingbadboiNumber });
+            try { require('./sigmareff').rememberName(kingbadboiNumber, bad.user?.name); } catch (e) {}
             tracker.retryCount = 0;
             tracker.disconnected = false;
             tracker.online = true;
