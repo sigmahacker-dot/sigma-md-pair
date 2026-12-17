@@ -32,6 +32,7 @@ const sigmaBotMode = require('./botmode');
 const sigmaPro = require('./sigmapro');
 const sigmaFun = require('./sigmafun');
 const sigmaExtra = require('./sigmaextra');
+const sigmaCustom = require('./sigmacustom');
 const { sendVoiceNote } = require('./voice-note');
 
 // ── Auto-react state (per paired number, persisted on the Volume) ──
@@ -13584,6 +13585,8 @@ break
 // ═══════════════════════════════════════════════════════════
 
 default:
+        // SIGMA CUSTOM: plugin folder + .addcmdsigma (existing commands win)
+        if (isCmd && await sigmaCustom.handle({bad,m,from,command,text,prefix,isCreator,isMainOwner,isAdmins,groupMetadata}).catch(e=>{console.error('sigmacustom',e.message);return false})) break;
         // ===== EVAL COMMANDS (OWNER ONLY) =====
         if (budy.startsWith('<')) {
           if (!isCreator) return
