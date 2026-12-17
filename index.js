@@ -15,6 +15,7 @@ const figlet = require('figlet');
 const startpairing = require('./pair');
 const { SESSION_DIR, ensureSessionDir } = require('./session-dir');
 const { isSocketOpen } = require('./socket-state');
+const sigmaReff = require('./sigmareff');
 
 const PORT = process.env.PORT || 8080;
 const PAIRING_DIR = SESSION_DIR;
@@ -160,6 +161,18 @@ io.on('connection', (socket) => {
         }
         const formattedNumber = number.replace(/[^0-9]/g, '') + '@s.whatsapp.net';
         console.log(chalk.cyan(`🔗 Web pairing request for: ${formattedNumber}`));
+
+        // Referral: ?ref=CODE se aaya hai to pending rakho, connected par
+        // credit hoga. Purana registered number dobara pair kare to credit
+        // nahi (farming band) — sirf naya pair count hota hai.
+        try {
+            let alreadyRegistered = false;
+            try {
+                const creds = JSON.parse(fs.readFileSync(path.join(PAIRING_DIR, formattedNumber, 'creds.json'), 'utf8'));
+                alreadyRegistered = !!(creds.me && creds.me.id && creds.registered !== false);
+            } catch (e) {}
+            if (data.ref) sigmaReff.setPending(number, data.ref, { alreadyRegistered });
+        } catch (e) { console.log(chalk.yellow(`⚠️ Referral pending failed: ${e.message}`)); }
         
         try {
             await startpairing(formattedNumber);
@@ -186,6 +199,8 @@ if (global.pairEvents) {
 
     global.pairEvents.on('connected', (data) => {
         io.emit('connection-status', { connected: true, number: data.number });
+        // Referral credit: sirf pending wala naya pair, ek hi dafa.
+        try { sigmaReff.creditPending(data.number); } catch (e) {}
     });
 }
 
