@@ -12,6 +12,6 @@ module.exports = {
       }, { quoted: m });
       return;
     }
-    await sendDownload({ bad, m, from, text: q, platform: null, usage: '' });
+    await sendDownload({ bad, m, from, text: q, platform: null, usage: '', allowSearch: true });
   },
 };
