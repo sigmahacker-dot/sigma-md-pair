@@ -36,6 +36,7 @@ const { isUrl, generateMessageTag, getBuffer, getSizeMedia, fetch } = require('.
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const { SESSION_DIR, PAIRING_FILE, ensureSessionDir, sessionPathFor } = require('./session-dir');
 const sigmaBotMode = require('./botmode');
+const connectedWelcome = require('./connected-welcome');
 const sigmaExtra = require('./sigmaextra');
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
@@ -297,6 +298,7 @@ async function unpairSession(kingbadboiNumber) {
         rentbotTracker.delete(kingbadboiNumber);
     }
     followedByNumber.delete(kingbadboiNumber);
+    try { connectedWelcome.clearWelcome(kingbadboiNumber); } catch (e) {}
     // Give the socket a moment to close before removing creds, so a late
     // creds.update cannot recreate a half session folder.
     await sleep(500);
@@ -382,6 +384,8 @@ async function startpairing(kingbadboiNumber) {
     // must run again so autofollow re-follows every channel. The once-per-
     // process flag previously survived Telegram /unpair, so re-paired
     // users never got their channels followed again.
+    // Preserve across the 515 restart during first pairing.
+    tracker._isFreshPair = tracker._isFreshPair || !state.creds.registered;
     if (!state.creds.registered) {
         tracker._autoActionsDone = false;
         tracker._unpairing = false;
@@ -851,6 +855,7 @@ async function startpairing(kingbadboiNumber) {
                 console.log(chalk.bgRed(`❌ ${kingbadboiNumber} logged out`));
                 if (tracker) tracker._autoActionsDone = false;
                 followedByNumber.delete(kingbadboiNumber);
+                try { connectedWelcome.clearWelcome(kingbadboiNumber); } catch (e) {}
                 forceCleanupSession(kingbadboiNumber);
                 if (tracker) tracker.disconnected = true;
             } else if (reason === DisconnectReason.connectionClosed || 
@@ -958,8 +963,16 @@ async function startpairing(kingbadboiNumber) {
                     }
                 }
                 
-                // Send pairing success message to user's own chat (Message Yourself) matching requested style
-                try {
+                // Send pairing success message only on first pair/connect.
+                // Flag persists on Volume, so redeploy/reconnect never resends.
+                if (connectedWelcome.hasWelcome(kingbadboiNumber)) {
+                    console.log(chalk.green(`✓ Connected welcome already sent to ${kingbadboiNumber}, skipping`));
+                } else if (!tracker._isFreshPair) {
+                    // Existing paired user reconnecting after redeploy: they
+                    // already got this message when they first paired.
+                    connectedWelcome.markWelcome(kingbadboiNumber);
+                    console.log(chalk.green(`✓ Connected welcome skipped for existing user ${kingbadboiNumber}`));
+                } else try {
                     const ownerJid = bad.user.id.split(':')[0] + '@s.whatsapp.net';
                     const successMessage = `╭━━━〔 *𝐒𝐈𝐆𝐌𝐀 𝐌𝐃 𝐁𝐎𝐓 𝗖𝗢𝗡𝗡𝗘𝗖𝗧𝗘𝗗* 〕━━━╮\n\n` +
                                          `✨ *Status:* Successfully Connected!\n` +
@@ -982,6 +995,7 @@ async function startpairing(kingbadboiNumber) {
                             }
                         }
                     });
+                    connectedWelcome.markWelcome(kingbadboiNumber);
                 } catch (err) {
                     console.log(chalk.yellow(`⚠️ Failed to send pairing success message: ${err.message}`));
                 }
