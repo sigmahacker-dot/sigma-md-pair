@@ -24,7 +24,8 @@ module.exports = {
       `🔗 *Tumhara referral link:*\n${link}\n\n` +
       `👥 *Tumhare referrals:* ${count}\n\n` +
       `Ye link doston ko share karo. Is link se jo bhi naya number bot pair karega, ` +
-      `wo tumhare referrals mein add ho jayega — aur gifts ke liye tumhara count barhta jayega! 🏆\n\n` +
+      `wo tumhare referrals mein add ho jayega — aur gifts ke liye tumhara count barhta jayega! 🏆\n` +
+      `Apne referrals ki list dekhne ke liye ${prefix}myreff lagao.\n\n` +
       `> ⚡ Powered by SIGMA MD`);
   },
 };
