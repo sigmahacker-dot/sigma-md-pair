@@ -16,6 +16,7 @@ module.exports = {
       await reply('🔒 *Sirf paired number khud* apna referral link le sakta hai.\nApne number par bot pair karke wahan se .reff lagao.');
       return;
     }
+    try { reff.rememberName(botNumber, bad.user?.name || (m.key?.fromMe ? m.pushName : null)); } catch {}
     const link = reff.linkFor(botNumber);
     const count = reff.countOf(botNumber);
     await reply(
