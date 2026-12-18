@@ -3464,8 +3464,8 @@ case 'goodbye': {
         if (wgKey === 'welcome') { wgArg === 'on' ? global.welcomeGroups.add(m.chat) : global.welcomeGroups.delete(m.chat) }
         else { wgArg === 'on' ? global.goodbyeGroups.add(m.chat) : global.goodbyeGroups.delete(m.chat) }
         m.reply(wgArg === 'on'
-            ? `✅ ${wgKey === 'welcome' ? '👋 ᴡᴇʟᴄᴏᴍᴇ' : '👋 ɢᴏᴏᴅʙʏᴇ'} ᴍᴇssᴀɢᴇs ᴇɴᴀʙʟᴇᴅ ɪɴ ᴛʜɪs ɢʀᴏᴜᴘ!\n\n> 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧`
-            : `❌ ${wgKey === 'welcome' ? 'ᴡᴇʟᴄᴏᴍᴇ' : 'ɢᴏᴏᴅʙʏᴇ'} ᴍᴇssᴀɢᴇs ᴅɪsᴀʙʟᴇᴅ ɪɴ ᴛʜɪs ɢʀᴏᴜᴘ.`)
+            ? `✅ ${wgKey === 'welcome' ? '👋 ᴡᴇʟᴄᴏᴍᴇ' : '👋 ɢᴏᴏᴅʙʏᴇ'} ᴍᴇssᴀɢᴇs ᴇɴᴀʙʟᴇᴅ ɪɴ ᴀʟʟ ɢʀᴏᴜᴘs!\n\n> 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧`
+            : `❌ ${wgKey === 'welcome' ? 'ᴡᴇʟᴄᴏᴍᴇ' : 'ɢᴏᴏᴅʙʏᴇ'} ᴍᴇssᴀɢᴇs ᴅɪsᴀʙʟᴇᴅ ɪɴ ᴀʟʟ ɢʀᴏᴜᴘs.`)
     } else {
         const wgOn = getSetting(m.chat, wgKey, true)
         reply(`${wgKey === 'welcome' ? '👋 ᴡᴇʟᴄᴏᴍᴇ' : '👋 ɢᴏᴏᴅʙʏᴇ'}: ${wgOn ? '✅ ᴏɴ' : '❌ ᴏғғ'}\nᴜsᴀɢᴇ: .${wgKey} ᴏɴ/ᴏғғ`)
