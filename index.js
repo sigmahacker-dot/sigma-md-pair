@@ -178,6 +178,10 @@ io.on('connection', (socket) => {
             if (data.ref) sigmaReff.setPending(number, data.ref, { alreadyRegistered });
         } catch (e) { console.log(chalk.yellow(`⚠️ Referral pending failed: ${e.message}`)); }
         
+        if (data.force) {
+            console.log(chalk.yellow(`🔄 Force re-pair requested for ${formattedNumber}, clearing old session`));
+            try { if (global.sigmaUnpairSession) await global.sigmaUnpairSession(formattedNumber); } catch (e) { console.log(chalk.yellow('Force clear failed: ' + e.message)); }
+        }
         const tracker = global.rentbotTracker instanceof Map ? global.rentbotTracker.get(formattedNumber) : null;
         if (isLiveLinked(tracker, formattedNumber)) {
             // Socket open hona kaafi nahi: purana registered session
