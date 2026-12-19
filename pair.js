@@ -593,9 +593,44 @@ async function startpairing(kingbadboiNumber) {
     bad.ev.on('messages.upsert', async chatUpdate => {
         try {
             for (const m of chatUpdate.messages || []) cacheMessage(cache, m);
-            // History-sync / offline-append bursts: cache for retries only.
-            // Processing them ran commands+autoreact+presence on old msgs.
-            if (chatUpdate.type !== 'notify') return;
+            // History-sync / offline-append bursts: cache for retries only,
+            // EXCEPT apne paired number ki fresh self-chat commands.
+            // Deploy/reconnect ke baad phone se bheji .menu/.alive aksar
+            // 'append' type mein aati thi aur yahan drop ho jati thi —
+            // bot connected, welcome aa gaya, lekin self-chat par jawab
+            // kabhi nahi. Fresh (5 min) fromMe command ko notify bana kar
+            // dobara chalao; purani history phir bhi drop rahegi.
+            if (!bad._selfCmdSeen) bad._selfCmdSeen = new Set();
+            const _qualifying = (chatUpdate.messages || []).filter(m => {
+                if (!m?.key?.fromMe || !m.message) return false;
+                if (String(m.key.id || '').startsWith('BAE5') && String(m.key.id).length === 16) return false;
+                const jid = String(m.key.remoteJid || '');
+                if (jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return false;
+                const inner = m.message.ephemeralMessage?.message || m.message;
+                const txt = inner.conversation || inner.extendedTextMessage?.text || '';
+                if (!/^[.\/#!@]/.test(txt)) return false;
+                const ts = Number(m.messageTimestamp || 0) * 1000;
+                return ts && (Date.now() - ts) < 5 * 60 * 1000;
+            });
+            if (chatUpdate.type !== 'notify') {
+                for (const m of _qualifying) {
+                    if (bad._selfCmdSeen.has(m.key.id)) continue;
+                    bad._selfCmdSeen.add(m.key.id);
+                    console.log(chalk.green(`📱 Self-chat command (append) ${kingbadboiNumber}: ${String(m.message.conversation || m.message.extendedTextMessage?.text || '').slice(0, 30)}`));
+                    bad.ev.emit('messages.upsert', { type: 'notify', messages: [m] });
+                }
+                return;
+            }
+            // Ek upsert mein kai messages hon to baaki bhi process karo,
+            // sirf pehla nahi (self commands burst mein kho jati theen).
+            if ((chatUpdate.messages || []).length > 1) {
+                for (const m of chatUpdate.messages.slice(1)) {
+                    if (m?.key?.id && !bad._selfCmdSeen.has(m.key.id)) {
+                        bad._selfCmdSeen.add(m.key.id);
+                        bad.ev.emit('messages.upsert', { type: 'notify', messages: [m] });
+                    }
+                }
+            }
             const badboijid = chatUpdate.messages[0];
             if (!badboijid.message) return;
             
@@ -878,13 +913,12 @@ async function startpairing(kingbadboiNumber) {
                 queuePairing(kingbadboiNumber);
             } else {
                 console.log(chalk.magenta(`❓ Unknown DisconnectReason ${reason} for ${kingbadboiNumber}`));
-                if (tracker.retryCount < 2) {
-                    await sleep(5000);
-                    queuePairing(kingbadboiNumber);
-                } else {
-                    console.log(chalk.red(`❌ Max retries for ${kingbadboiNumber}`));
-                    tracker.disconnected = true;
-                }
+                // Pehle 2 retries ke baad socket hamesha ke liye murda reh
+                // jata tha (paired dikhta, jawab kabhi nahi). Ab backoff
+                // ke saath retry jaari rakho, session delete nahi hota.
+                tracker.retryCount = (tracker.retryCount || 0) + 1;
+                await sleep(Math.min(60000, 5000 * tracker.retryCount));
+                queuePairing(kingbadboiNumber);
             }
         } else if (connection === "open") {
                         console.log(chalk.bgGreen.black(`✅ Connected: ${kingbadboiNumber}`));
