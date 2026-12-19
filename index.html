@@ -249,7 +249,7 @@ function showCode(code,expiresIn){
 }
 let myNumber='';
 socket.on('pairing-code',d=>{if(d.number&&myNumber&&String(d.number).replace(/\D/g,'')!==myNumber)return;const code=typeof d==='string'?d:d.code;const exp=typeof d==='string'?150:d.expiresIn;tlog('PAIR CODE :: '+code,1);showCode(code,exp)});
-socket.on('pair-error',m=>{go.disabled=false;go.innerHTML='⚡ GENERATE PAIR CODE';setStatus(m,'err');tlog('ERROR :: '+m)});
+socket.on('pair-error',d=>{const m=typeof d==='string'?d:d.message;if(d&&d.number&&myNumber&&String(d.number).replace(/\D/g,'')!==myNumber)return;go.disabled=false;go.innerHTML='⚡ GENERATE PAIR CODE';setStatus(m,'err');tlog('ERROR :: '+m)});
 socket.on('connection-status',d=>{if(!myNumber||String(d.number||'').replace(/\D/g,'')!==myNumber)return;
   if(!d.connected){go.disabled=false;go.innerHTML='⚡ GENERATE PAIR CODE';setStatus('Not connected yet — tap Generate Pair Code and enter the code in WhatsApp Linked Devices.','err');tlog('NOT CONNECTED :: +'+myNumber+' :: dobara pair karo');return}
   if(d.connected){clearInterval(ttlTimer);

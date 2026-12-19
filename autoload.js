@@ -37,7 +37,7 @@ async function processUser(user, index, total) {
   
   try {
     const startpairing = require('./pair');
-    await startpairing(user);
+    await startpairing(user, { internalReconnect: true }); // auto-load: bina request code issue nahi
     
     // Clean up require cache for this specific user
     delete require.cache[require.resolve('./pair')];

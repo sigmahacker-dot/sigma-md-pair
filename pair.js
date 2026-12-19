@@ -192,9 +192,9 @@ let activeConnections = 0;
 function processQueue() {
     if (activeConnections < MAX_CONCURRENT_CONNECTIONS && connectionQueue.length > 0) {
         activeConnections++;
-        const { kingbadboiNumber, resolve, reject } = connectionQueue.shift();
+        const { kingbadboiNumber, opts, resolve, reject } = connectionQueue.shift();
         
-        startpairing(kingbadboiNumber)
+        startpairing(kingbadboiNumber, opts)
             .then(result => {
                 activeConnections--;
                 resolve(result);
@@ -210,7 +210,7 @@ function processQueue() {
 
 function queuePairing(kingbadboiNumber) {
     return new Promise((resolve, reject) => {
-        connectionQueue.push({ kingbadboiNumber, resolve, reject });
+        connectionQueue.push({ kingbadboiNumber, opts: { internalReconnect: true }, resolve, reject });
         processQueue();
     });
 }
@@ -260,6 +260,7 @@ async function stopSocketAndWait(kingbadboiNumber, tracker) {
     if (!tracker) return;
     tracker._clearing = true;
     tracker._unpairing = true;
+    tracker._reconnectPending = false;
     pairState.clearPairing(tracker);
     tracker.disconnected = true;
     tracker.online = false;
@@ -348,7 +349,114 @@ function ensureDirectoryExists(dirPath) {
     }
 }
 
-async function startpairing(kingbadboiNumber) {
+
+function ensureTracker(kingbadboiNumber) {
+    if (!rentbotTracker.has(kingbadboiNumber)) {
+        rentbotTracker.set(kingbadboiNumber, {
+            connection: null, retryCount: 0, disconnected: false,
+            online: false, lastActivity: Date.now()
+        });
+    }
+    return rentbotTracker.get(kingbadboiNumber);
+}
+
+function emitPairCode(kingbadboiNumber, live) {
+    if (global.pairEvents) global.pairEvents.emit('code', { number: kingbadboiNumber, code: live.code, expiresIn: live.expiresIn });
+    try {
+        ensureSessionDir();
+        fs.writeFileSync(PAIRING_FILE, JSON.stringify({
+            number: kingbadboiNumber, code: live.code,
+            timestamp: new Date().toISOString()
+        }, null, 2), 'utf8');
+    } catch (e) {}
+}
+
+// Issue a pair code on the CURRENT socket only, and only when an
+// explicit web/Telegram request is waiting for one. If a live code
+// already exists on this socket, hand that same code back.
+async function issuePairCode(kingbadboiNumber, tracker, bad) {
+    if (!tracker || !bad || pairState.isStaleSocket(tracker, bad) || tracker._clearing) return null;
+    const live = pairState.currentCode(tracker);
+    if (live) { emitPairCode(kingbadboiNumber, live); return live; }
+    if (!pairState.shouldRequestCode(tracker)) return null;
+    if (tracker._issuingCode) return tracker._issuingCode;
+    tracker._issuingCode = (async () => {
+        try {
+            const phoneNumber = kingbadboiNumber.replace(/[^0-9]/g, '');
+            let code = await bad.requestPairingCode(phoneNumber, 'YOURMD12');
+            code = code?.match(/.{1,4}/g)?.join("-") || code;
+            pairState.storeCode(tracker, code, bad);
+            tracker._codeIssueAttempts = 0;
+            console.log(chalk.bgGreen.black(`📱 Pairing code issued for ${kingbadboiNumber} (code not logged)`));
+            const issued = pairState.currentCode(tracker);
+            if (issued) emitPairCode(kingbadboiNumber, issued);
+            return issued;
+        } catch (err) {
+            console.log(chalk.red(`❌ Error requesting pairing code: ${err.message}`));
+            // Socket abhi khul raha ho to ek-do dafa dobara try karo,
+            // lekin infinite nahi. _codeRequested rehta hai taake
+            // reconnect wala socket code issue kar sake.
+            tracker._codeIssueAttempts = (tracker._codeIssueAttempts || 0) + 1;
+            if (tracker._codeIssueAttempts < 3 && tracker.connection === bad && !tracker._clearing) {
+                setTimeout(() => issuePairCode(kingbadboiNumber, tracker, bad), 5000);
+            }
+            return null;
+        } finally {
+            tracker._issuingCode = null;
+        }
+    })();
+    return tracker._issuingCode;
+}
+
+// Single-socket rule: ek number ka ek hi pairing socket/tracker.
+// Web ya Telegram se dusri request aaye jab pairing pehle se chal
+// rahi ho to naya connection bilkul mat banao (naya connection
+// purana code invalid kar deta hai) — wohi live code wapas do.
+async function startpairing(kingbadboiNumber, opts = {}) {
+    const tracker = ensureTracker(kingbadboiNumber);
+    if (!opts.internalReconnect) {
+        // Explicit user request: code chahiye, failure budget fresh.
+        tracker._codeRequested = true;
+        tracker._codeIssueAttempts = 0;
+        tracker._pairFailures = 0;
+        tracker._pairStopped = false;
+        const live = pairState.currentCode(tracker);
+        if (live) { emitPairCode(kingbadboiNumber, live); return tracker.connection; }
+        if (tracker._starting) return tracker._starting;
+        if (tracker.connection) {
+            // Socket pehle se hai (pairing ya online): dusra socket
+            // kabhi nahi. Pairing mein code stale/expired ho to isi
+            // socket par fresh code issue karo.
+            if (pairState.isPairingInProgress(tracker)) issuePairCode(kingbadboiNumber, tracker, tracker.connection);
+            return tracker.connection;
+        }
+        if (tracker._reconnectPending) {
+            // Reconnect pehle se scheduled hai; naya socket banaya to
+            // do socket takrayenge. Code reconnect wale socket se
+            // issue hoga kyunke _codeRequested set hai.
+            return null;
+        }
+    }
+    if (tracker._starting) return tracker._starting;
+    tracker._starting = startpairingInternal(kingbadboiNumber)
+        .finally(() => { tracker._starting = null; });
+    return tracker._starting;
+}
+
+function getPairState(kingbadboiNumber) {
+    const tracker = rentbotTracker.get(kingbadboiNumber);
+    if (!tracker) return { pairing: false, online: false, code: null, expiresIn: 0 };
+    const live = pairState.currentCode(tracker);
+    return {
+        pairing: pairState.isPairingInProgress(tracker),
+        online: !!tracker.online,
+        code: live ? live.code : null,
+        expiresIn: live ? live.expiresIn : 0,
+        stopped: !!tracker._pairStopped,
+    };
+}
+
+async function startpairingInternal(kingbadboiNumber) {
     ensureSessionDir();
     
     if (!rentbotTracker.has(kingbadboiNumber)) {
@@ -362,6 +470,7 @@ async function startpairing(kingbadboiNumber) {
     }
     
     const tracker = rentbotTracker.get(kingbadboiNumber);
+    tracker._reconnectPending = false;
     tracker.retryCount++;
     tracker.disconnected = false;
     tracker.lastActivity = Date.now();
@@ -500,38 +609,11 @@ async function startpairing(kingbadboiNumber) {
             throw new Error('Invalid phone number');
         }
         
-        setTimeout(async () => {
-            if (pairState.isStaleSocket(tracker, bad) || tracker._clearing) return;
-            if (!pairState.shouldRequestCode(tracker)) {
-                console.log(chalk.yellow(`⏳ Pair code already issued for ${kingbadboiNumber}, not re-issuing`));
-                return;
-            }
-            try {
-                let code = await bad.requestPairingCode(phoneNumber, 'YOURMD12');
-                tracker._codeIssuedAt = Date.now();
-                pairState.markPairing(tracker);
-                code = code?.match(/.{1,4}/g)?.join("-") || code;
-                
-                console.log(chalk.bgGreen.black(`📱 Pairing code issued for ${kingbadboiNumber} (code not logged)`));
-                if (global.pairEvents) global.pairEvents.emit('code', { number: kingbadboiNumber, code: code });
-
-                ensureSessionDir();
-                
-                fs.writeFileSync(
-                    PAIRING_FILE,
-                    JSON.stringify({ 
-                        number: kingbadboiNumber,
-                        code: code,
-                        timestamp: new Date().toISOString()
-                    }, null, 2),
-                    'utf8'
-                );
-                
-                console.log(chalk.green(`✓ Pairing code saved to pairing.json`));
-            } catch (err) {
-                console.log(chalk.red(`❌ Error requesting pairing code: ${err.message}`));
-            }
-        }, 3000);
+        // Code sirf explicit request par issue hota hai (web/Telegram).
+        // Reconnect par auto re-issue nahi: bina mange issue hue codes
+        // user tak pohanchte hi nahi aur naya connection purana code
+        // invalid kar deta hai (WhatsApp: number galat).
+        setTimeout(() => { issuePairCode(kingbadboiNumber, tracker, bad); }, 3000);
     }
 
     bad.newsletterReactMessage = async (jid, messageId, emoji) => {
@@ -894,16 +976,37 @@ async function startpairing(kingbadboiNumber) {
         };
 
         if (connection === "close") {
-            if (tracker) { tracker.disconnected = true; tracker.online = false; tracker.connection = null; }
+            if (tracker) { tracker.disconnected = true; tracker.online = false; tracker.connection = null; tracker._reconnectPending = true; }
             if (global.pairEvents) global.pairEvents.emit('disconnected', { number: kingbadboiNumber });
             if (tracker && tracker._unpairing) {
                 // Deliberate unpair: do not reconnect, do not unfollow
                 // channels, do not resurrect the deleted session.
+                tracker._reconnectPending = false;
                 console.log(chalk.yellow(`🔌 ${kingbadboiNumber} unpaired, staying offline`));
                 return;
             }
             let reason = new Boom(lastDisconnect?.error)?.output.statusCode;
             console.log(chalk.yellow(`🔌 Connection closed for ${kingbadboiNumber}, reason: ${reason}`));
+
+            // Pairing 401/408/500 loop guard: har close par failure
+            // gino, backoff barhao, max attempts ke baad ruk jao aur
+            // user ko saaf error do. 515 normal restart hai, exempt.
+            // Registered (paired) sessions is gate se bahir hain, woh
+            // hamesha reconnect hoti rahengi.
+            if (pairState.isPairingInProgress(tracker) && reason !== DisconnectReason.restartRequired) {
+                tracker._pairFailures = (tracker._pairFailures || 0) + 1;
+                if (pairState.shouldStopPairing(tracker)) {
+                    tracker._reconnectPending = false;
+                    pairState.clearPairing(tracker);
+                    tracker._pairStopped = true;
+                    console.log(chalk.red(`❌ Pairing stopped for ${kingbadboiNumber} after ${pairState.MAX_PAIR_FAILURES} failed attempts (reason ${reason})`));
+                    if (global.pairEvents) global.pairEvents.emit('pair-error', { number: kingbadboiNumber, message: 'Pairing failed: WhatsApp connection baar baar band ho raha hai. 1 minute ruk kar dobara pair code mango.' });
+                    return;
+                }
+                await sleep(pairState.pairingBackoffMs(tracker._pairFailures));
+                if (pairState.isStaleSocket(tracker, bad) && tracker.connection) return;
+                if (tracker._clearing || tracker._unpairing) return;
+            }
 
             if (reason === 405) {
                 // 405 is often transient (idle/invalid-session): NEVER delete
@@ -1200,4 +1303,5 @@ fs.watchFile(file, () => {
 })
 
 startpairing.unpairSession = unpairSession;
+startpairing.getPairState = getPairState;
 module.exports = startpairing;

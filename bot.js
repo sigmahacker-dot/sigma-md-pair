@@ -215,7 +215,16 @@ const requestPairCode = async (chatId, text, force = false) => {
   const pairingFolder = ensureSessionDir();
   text = normalizeNumber(text);
   const existingFolder = findSessionFolder(pairingFolder, text);
-  if (existingFolder && isRegistered(pairingFolder, existingFolder)) {
+  // Pairing pehle se chal rahi hai (web se shuru hui ho sakti hai):
+  // creds registered dikh sakte hain lekin code abhi live hai.
+  // Naya socket/session mat banao, startpairing wohi code dega.
+  let pairingLive = false;
+  try {
+    const pairMod = require('./pair.js');
+    const st = pairMod.getPairState ? pairMod.getPairState(text + '@s.whatsapp.net') : null;
+    pairingLive = !!(st && st.pairing);
+  } catch (e) {}
+  if (existingFolder && isRegistered(pairingFolder, existingFolder) && !(pairingLive && !force)) {
     if (!force) {
       return bot.sendPhoto(chatId, BANNER_IMAGE, {
         caption: `┏━━〔 ✅ 𝗔𝗟𝗥𝗘𝗔𝗗𝗬 𝗟𝗜𝗡𝗞𝗘𝗗 ✅ 〕━━┓\n┃\n┃  📱 ${text} server par pehle se\n┃  linked hai, is liye naya pair code\n┃  nahi ban sakta.\n┃  .menu bhej kar test karo.\n┃  Dobara pair karna hai to neeche\n┃  FORCE RE-PAIR dabao, purana\n┃  session saaf ho jayega.\n╰━━━━━━━━━━━━━┈⊷`,

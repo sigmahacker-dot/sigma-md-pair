@@ -209,6 +209,13 @@ io.on('connection', (socket) => {
         }
         try {
             await startpairing(formattedNumber);
+            // Pairing pehle se chal rahi thi to startpairing ne naya
+            // socket nahi banaya, wohi live code hai — is requester ko
+            // seedha wohi code do (guard code return na roke).
+            const liveState = startpairing.getPairState ? startpairing.getPairState(formattedNumber) : null;
+            if (liveState && liveState.code) {
+                socket.emit('pairing-code', { code: liveState.code, expiresIn: liveState.expiresIn, number: formattedNumber });
+            }
             // Registered creds wala session connect hi na ho (phone se
             // logout shuda purani pairing) to 25s baad saaf karke fresh
             // pair code issue karo, warna user CONNECTING par atka
@@ -248,7 +255,10 @@ setInterval(() => { if (io.sockets.sockets.size) emitStats(); }, 15000);
 // Listen for global pairing events
 if (global.pairEvents) {
     global.pairEvents.on('code', (data) => {
-        io.emit('pairing-code', { code: data.code, expiresIn: 150, number: data.number });
+        io.emit('pairing-code', { code: data.code, expiresIn: data.expiresIn || 150, number: data.number });
+    });
+    global.pairEvents.on('pair-error', (data) => {
+        io.emit('pair-error', { message: data.message, number: data.number });
     });
 
     global.pairEvents.on('disconnected', (data) => {
@@ -284,7 +294,7 @@ const autoLoadPairs = async () => {
         const userNumber = pairedUsers[i];
         try {
             console.log(chalk.blue(`🔄 Connecting user ${i + 1}/${pairedUsers.length}: ${userNumber}`));
-            await startpairing(userNumber);
+            await startpairing(userNumber, { internalReconnect: true }); // boot auto-load: bina request code issue nahi
             await delay(3000);
         } catch (error) {
             console.log(chalk.red(`❌ Failed for ${userNumber}: ${error.message}`));

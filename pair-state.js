@@ -1,6 +1,8 @@
 // Pure pairing-state decisions, shared by pair.js and index.js watchdog.
 // Kept side-effect free so the force re-pair race can be state-tested.
 const PAIRING_WINDOW_MS = 3 * 60 * 1000; // pair code life (~150s) + margin
+const CODE_TTL_MS = 150 * 1000; // WhatsApp pair code validity
+const MAX_PAIR_FAILURES = 5; // pairing reconnect attempts before giving up
 
 function markPairing(tracker, now = Date.now()) {
   if (!tracker) return tracker;
@@ -13,6 +15,12 @@ function clearPairing(tracker) {
   tracker._pairingInProgress = false;
   tracker._pairingUntil = 0;
   tracker._codeIssuedAt = 0;
+  tracker._pairCode = null;
+  tracker._codeExpiresAt = 0;
+  tracker._codeSocket = null;
+  tracker._codeRequested = false;
+  tracker._pairFailures = 0;
+  tracker._pairStopped = false;
   return tracker;
 }
 function isPairingInProgress(tracker, now = Date.now()) {
@@ -42,13 +50,51 @@ function watchdogShouldClean(tracker, registered, liveLinked, now = Date.now()) 
   if (isPairingInProgress(tracker, now)) return false;
   return !!registered;
 }
-// Re-requesting a pair code on every reconnect changes the code while
-// the user is typing it. Only issue a new one after the old expires.
+// The live code for this number, if any. A code is only live while it
+// is unexpired AND the socket it was issued on is still the current
+// socket — a replacement socket invalidates the old code (WhatsApp
+// then rejects it as a wrong number/code). A second request (web or
+// Telegram) must get THIS code back, never a new socket.
+function currentCode(tracker, now = Date.now()) {
+  if (!tracker || !tracker._pairCode) return null;
+  if (now >= (tracker._codeExpiresAt || 0)) return null;
+  if (!tracker.connection || tracker._codeSocket !== tracker.connection) return null;
+  return {
+    code: tracker._pairCode,
+    expiresIn: Math.max(1, Math.round(((tracker._codeExpiresAt || 0) - now) / 1000)),
+  };
+}
+function storeCode(tracker, code, sock, now = Date.now()) {
+  if (!tracker) return tracker;
+  tracker._pairCode = code;
+  tracker._codeIssuedAt = now;
+  tracker._codeExpiresAt = now + CODE_TTL_MS;
+  tracker._codeSocket = sock || null;
+  tracker._codeRequested = false;
+  markPairing(tracker, now);
+  return tracker;
+}
+// Issue a code ONLY for an explicit user request that has not been
+// fulfilled yet. Reconnects must never auto re-issue: codes issued
+// with nobody asking never reach the user and each new connection
+// invalidates the code the user is typing. If a live code already
+// exists on this socket, return it instead of issuing another.
 function shouldRequestCode(tracker, now = Date.now()) {
-  const issued = tracker?._codeIssuedAt || 0;
-  return !issued || now - issued > 120 * 1000;
+  if (!tracker || !tracker._codeRequested) return false;
+  return !currentCode(tracker, now);
+}
+// Pairing close loop guard: count failures (515 restart excluded by
+// caller), back off exponentially, stop after MAX_PAIR_FAILURES.
+function pairingBackoffMs(failures) {
+  const n = Math.max(1, failures || 1);
+  return Math.min(60000, 3000 * Math.pow(2, n - 1));
+}
+function shouldStopPairing(tracker) {
+  return !!tracker && (tracker._pairFailures || 0) >= MAX_PAIR_FAILURES;
 }
 module.exports = {
-  PAIRING_WINDOW_MS, markPairing, clearPairing, isPairingInProgress,
+  PAIRING_WINDOW_MS, CODE_TTL_MS, MAX_PAIR_FAILURES,
+  markPairing, clearPairing, isPairingInProgress,
   isStaleSocket, shouldCleanupOn401, watchdogShouldClean, shouldRequestCode,
+  currentCode, storeCode, pairingBackoffMs, shouldStopPairing,
 };
