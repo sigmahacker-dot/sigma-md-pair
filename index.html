@@ -254,8 +254,9 @@ socket.on('connection-status',d=>{if(!myNumber||String(d.number||'').replace(/\D
   if(!d.connected){go.disabled=false;go.innerHTML='⚡ GENERATE PAIR CODE';setStatus('Not connected yet — tap Generate Pair Code and enter the code in WhatsApp Linked Devices.','err');tlog('NOT CONNECTED :: +'+myNumber+' :: dobara pair karo');return}
   if(d.connected){clearInterval(ttlTimer);
   document.getElementById('codeBoxes').innerHTML='<div class="cb" style="width:auto;padding:0 26px">LINKED ✓</div>';
-  setStatus(d.alreadyLinked?'✅ Ye number server par pehle se linked aur online hai. WhatsApp Settings → Linked Devices mein check karo, aur .menu bhej kar test karo. Wahan na dikhe to Telegram @sigmavipmdbot par /unpair karke dobara pair karo.':'🎉 WhatsApp linked! SIGMA MD is online on your number. Send .menu on WhatsApp.','ok');sfx('linked');voice('WhatsApp linked. Sigma is online.');
-  tlog('LINKED :: +'+d.number+' :: bot online',1)}});
+  setStatus(d.alreadyLinked?'✅ Ye number server par pehle se linked aur online hai. WhatsApp Settings → Linked Devices mein check karo, aur .menu bhej kar test karo. Wahan na dikhe to neeche FORCE dobara pair karo dabao, purana session saaf ho kar fresh code aayega.':'🎉 WhatsApp linked! SIGMA MD is online on your number. Send .menu on WhatsApp.','ok');sfx('linked');voice('WhatsApp linked. Sigma is online.');
+  tlog('LINKED :: +'+d.number+' :: bot online',1);
+  if(d.alreadyLinked){go.disabled=false;go.innerHTML='🔄 FORCE DOBARA PAIR KARO';go.onclick=()=>{go.disabled=true;go.innerHTML='<span class=\"spin\"></span>CONNECTING…';setStatus('Purana session saaf karke fresh pair code bana raha hoon…','warn');socket.emit('pair-request',{number:myNumber,force:true})}}}});
 
 go.onclick=()=>{
   const number=phone.value.replace(/\D/g,'');myNumber=number;
