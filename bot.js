@@ -9,6 +9,7 @@ const { sleep } = require('./utils');
 const { BOT_TOKEN } = require('./token');
 const { autoLoadPairs } = require('./autoload');
 const { SESSION_DIR, PAIRING_FILE, ensureSessionDir } = require('./session-dir');
+const { findSessionFolder, isRegistered, normalizeNumber } = require('./session-lookup');
 const axios = require("axios")
 
 if (!BOT_TOKEN) { console.log('Telegram bot disabled: TELEGRAM_BOT_TOKEN not set in Railway Variables'); module.exports = { disabled: true }; return; }
@@ -210,8 +211,24 @@ const pairErrorPhoto = (chatId, message) => bot.sendPhoto(chatId, BANNER_IMAGE, 
 // Loading animation -> fresh pairing code for THIS number -> Copy button.
 // Deletes any stale pairing.json first and only accepts a code whose
 // number matches and whose timestamp is after this request started.
-const requestPairCode = async (chatId, text) => {
+const requestPairCode = async (chatId, text, force = false) => {
   const pairingFolder = ensureSessionDir();
+  text = normalizeNumber(text);
+  const existingFolder = findSessionFolder(pairingFolder, text);
+  if (existingFolder && isRegistered(pairingFolder, existingFolder)) {
+    if (!force) {
+      return bot.sendPhoto(chatId, BANNER_IMAGE, {
+        caption: `┏━━〔 ✅ 𝗔𝗟𝗥𝗘𝗔𝗗𝗬 𝗟𝗜𝗡𝗞𝗘𝗗 ✅ 〕━━┓\n┃\n┃  📱 ${text} server par pehle se\n┃  linked hai, is liye naya pair code\n┃  nahi ban sakta.\n┃  .menu bhej kar test karo.\n┃  Dobara pair karna hai to neeche\n┃  FORCE RE-PAIR dabao, purana\n┃  session saaf ho jayega.\n╰━━━━━━━━━━━━━┈⊷`,
+        reply_markup: { inline_keyboard: [
+          [{ text: '🔄 𝗙𝗢𝗥𝗖𝗘 𝗥𝗘-𝗣𝗔𝗜𝗥', callback_data: 'force_pair_' + text }],
+          [{ text: '🔙 𝗕𝗔𝗖𝗞 𝗧𝗢 𝗠𝗘𝗡𝗨', callback_data: 'back_to_menu' }]
+        ] }
+      });
+    }
+    console.log('Force re-pair: clearing registered session', existingFolder);
+    if (typeof global.sigmaUnpairSession === 'function') await global.sigmaUnpairSession(existingFolder);
+    else await fs.rm(path.join(pairingFolder, existingFolder), { recursive: true, force: true });
+  }
   const files = await fs.readdir(pairingFolder);
   if (files.filter(f => f.endsWith('@s.whatsapp.net')).length >= 1000) {
     return pairErrorPhoto(chatId, 'Pairing limit reached! Please try again later.');
@@ -253,7 +270,14 @@ const requestPairCode = async (chatId, text) => {
     }
     await editFrame(100);
     await bot.deleteMessage(chatId, genMsg.message_id).catch(() => {});
-    if (!code) return pairErrorPhoto(chatId, 'Could not generate pairing code. Please try again.');
+    if (!code) {
+      const f2 = findSessionFolder(pairingFolder, text);
+      const reason = (f2 && isRegistered(pairingFolder, f2))
+        ? 'Ye number pehle se linked hai, is liye pair code nahi bana. FORCE RE-PAIR ke liye number dobara bhejo.'
+        : 'WhatsApp ne pair code nahi diya (connection timeout). Number country code ke saath sahi likho aur 1 minute baad dobara try karo.';
+      console.error('PAIR CODE FAILED for', text, 'folder:', f2, 'registered:', f2 ? isRegistered(pairingFolder, f2) : false);
+      return pairErrorPhoto(chatId, reason);
+    }
 
     return bot.sendPhoto(chatId, BANNER_IMAGE, {
       caption: `┏━━〔 💀 𝗔𝗖𝗖𝗘𝗦𝗦 𝗚𝗥𝗔𝗡𝗧𝗘𝗗 💀 〕━━┓\n┃\n┃  📱 Number: ${text}\n┃\n┃  🔑 Code: \`${code}\`\n┃\n┃  📋 Tap COPY CODE, then link in:\n┃  WhatsApp Settings > Linked Devices\n┃\n╰━━━━━━━━━━━━━┈⊷`,
@@ -304,6 +328,11 @@ bot.on('callback_query', async (callbackQuery) => {
     return;
   }
 
+  if (data && data.startsWith('force_pair_')) {
+    const num = data.replace('force_pair_', '');
+    await bot.answerCallbackQuery(callbackQuery.id, { text: 'Purana session saaf karke fresh code bana raha hoon…' }).catch(() => {});
+    return requestPairCode(chatId, num, true);
+  }
   if (data === 'check_join') {
     joinedUsers.add(userId);
     saveJoinedUsers();
@@ -465,8 +494,8 @@ bot.on('message', async (msg) => {
         });
       }
 
-      const entries = await fs.readdir(pairingPath, { withFileTypes: true });
-      const matched = entries.find(entry => entry.isDirectory() && entry.name.endsWith(jidSuffix));
+      const folderName = findSessionFolder(pairingPath, input);
+      const matched = folderName ? { name: folderName } : null;
 
       if (!matched) {
         return bot.sendPhoto(chatId, BANNER_IMAGE, {
@@ -565,8 +594,8 @@ bot.onText(/\/unpair(?:\s+(.+))?/, async (msg, match) => {
       });
     }
 
-    const entries = await fs.readdir(pairingPath, { withFileTypes: true });
-    const matched = entries.find(entry => entry.isDirectory() && entry.name.endsWith(jidSuffix));
+    const folderName = findSessionFolder(pairingPath, input);
+    const matched = folderName ? { name: folderName } : null;
 
     if (!matched) {
       return bot.sendPhoto(chatId, BANNER_IMAGE, {
