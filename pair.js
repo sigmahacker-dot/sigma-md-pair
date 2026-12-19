@@ -814,6 +814,7 @@ async function startpairing(kingbadboiNumber) {
 
         if (connection === "close") {
             if (tracker) { tracker.disconnected = true; tracker.online = false; }
+            if (global.pairEvents) global.pairEvents.emit('disconnected', { number: kingbadboiNumber });
             if (tracker && tracker._unpairing) {
                 // Deliberate unpair: do not reconnect, do not unfollow
                 // channels, do not resurrect the deleted session.
@@ -867,8 +868,9 @@ async function startpairing(kingbadboiNumber) {
                     await sleep(3000);
                     queuePairing(kingbadboiNumber);
                 } else {
-                    console.log(chalk.red(`❌ Invalid session for ${kingbadboiNumber}`));
-                    tracker.disconnected = true;
+                    console.log(chalk.red(`❌ Invalid session for ${kingbadboiNumber}: cleaning stale session`));
+                    if (tracker) { tracker.disconnected = true; tracker.online = false; }
+                    forceCleanupSession(kingbadboiNumber);
                 }
             } else if (reason === DisconnectReason.restartRequired) {
                 console.log(chalk.blue(`🔄 Restart required for ${kingbadboiNumber}`));
