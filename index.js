@@ -15,6 +15,7 @@ const figlet = require('figlet');
 const startpairing = require('./pair');
 const { SESSION_DIR, ensureSessionDir } = require('./session-dir');
 const { isSocketOpen } = require('./socket-state');
+const { isLiveLinked } = require('./pair-status');
 const sigmaReff = require('./sigmareff');
 
 const PORT = process.env.PORT || 8080;
@@ -69,7 +70,7 @@ function computePairedStats() {
     if (global.rentbotTracker instanceof Map) {
         for (const tracker of global.rentbotTracker.values()) {
             const sock = tracker && !tracker.disconnected ? tracker.connection : null;
-            if (sock && (tracker.online || isSocketOpen(sock))) {
+            if (sock && tracker.online && isSocketOpen(sock)) {
                 onlineIds.add(String(sock.user.id).split(':')[0]);
             }
         }
@@ -174,6 +175,11 @@ io.on('connection', (socket) => {
             if (data.ref) sigmaReff.setPending(number, data.ref, { alreadyRegistered });
         } catch (e) { console.log(chalk.yellow(`⚠️ Referral pending failed: ${e.message}`)); }
         
+        const tracker = global.rentbotTracker instanceof Map ? global.rentbotTracker.get(formattedNumber) : null;
+        if (isLiveLinked(tracker, formattedNumber)) {
+            socket.emit('connection-status', { connected: true, number: formattedNumber });
+            return;
+        }
         try {
             await startpairing(formattedNumber);
         } catch (error) {
@@ -197,6 +203,9 @@ if (global.pairEvents) {
         io.emit('pairing-code', { code: data.code, expiresIn: 150, number: data.number });
     });
 
+    global.pairEvents.on('disconnected', (data) => {
+        io.emit('connection-status', { connected: false, number: data.number });
+    });
     global.pairEvents.on('connected', (data) => {
         io.emit('connection-status', { connected: true, number: data.number });
         // Referral credit: sirf pending wala naya pair, ek hi dafa.
