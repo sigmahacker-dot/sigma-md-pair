@@ -13,6 +13,7 @@ const path = require('path');
 const chalk = require('chalk');
 const figlet = require('figlet');
 const startpairing = require('./pair');
+const pairState = require('./pair-state');
 const { SESSION_DIR, ensureSessionDir } = require('./session-dir');
 const { isSocketOpen } = require('./socket-state');
 const { isLiveLinked } = require('./pair-status');
@@ -221,7 +222,9 @@ io.on('connection', (socket) => {
                         const creds = JSON.parse(fs.readFileSync(path.join(PAIRING_DIR, formattedNumber, 'creds.json'), 'utf8'));
                         registered = !!(creds.me && creds.me.id && creds.registered !== false);
                     } catch (e) {}
-                    if (!registered) return; // fresh pairing chal rahi hai, code aa chuka hoga
+                    // Pairing in progress (code issued / 515 restart) ho to
+                    // session kabhi mat urao, chahe creds registered dikhen.
+                    if (!pairState.watchdogShouldClean(t2, registered, false)) return;
                     console.log(chalk.yellow(`⚠️ Registered session never connected for ${formattedNumber}, cleaning for fresh pair code`));
                     if (global.sigmaUnpairSession) await global.sigmaUnpairSession(formattedNumber);
                     await startpairing(formattedNumber);

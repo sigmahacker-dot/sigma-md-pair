@@ -38,6 +38,7 @@ const { SESSION_DIR, PAIRING_FILE, ensureSessionDir, sessionPathFor } = require(
 const sigmaBotMode = require('./botmode');
 const connectedWelcome = require('./connected-welcome');
 const sigmaExtra = require('./sigmaextra');
+const pairState = require('./pair-state');
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -248,28 +249,41 @@ async function validateSession(kingbadboiNumber) {
     }
 }
 
-function forceCleanupSession(kingbadboiNumber) {
+// Stop a socket WITHOUT logout (logout would unfollow channels and
+// invalidate pairing): detach it from the tracker, remove its creds /
+// connection listeners so no late write or 401 can touch the session
+// folder, end the websocket, then WAIT for in-flight writes to drain
+// before anyone deletes the folder. Deleting first (old behaviour)
+// raced Baileys creds writes -> ENOENT creds.json and the old
+// socket's 401 force-cleaned the brand-new session.
+async function stopSocketAndWait(kingbadboiNumber, tracker) {
+    if (!tracker) return;
+    tracker._clearing = true;
+    tracker._unpairing = true;
+    pairState.clearPairing(tracker);
+    tracker.disconnected = true;
+    tracker.online = false;
+    const conn = tracker.connection;
+    tracker.connection = null; // old socket is now stale: its events are ignored
+    if (conn) {
+        try { conn.ev && conn.ev.removeAllListeners && conn.ev.removeAllListeners('creds.update'); } catch (e) {}
+        try { conn.ev && conn.ev.removeAllListeners && conn.ev.removeAllListeners('connection.update'); } catch (e) {}
+        try { conn.end && conn.end(); } catch (e) {}
+        try { conn.ws && conn.ws.close && conn.ws.close(); } catch (e) {}
+    }
+    await sleep(1500);
+}
+
+async function forceCleanupSession(kingbadboiNumber) {
     const sessionPath = sessionPathFor(kingbadboiNumber);
-    
     try {
+        const tracker = rentbotTracker.get(kingbadboiNumber);
+        await stopSocketAndWait(kingbadboiNumber, tracker);
         if (fs.existsSync(sessionPath)) {
             deleteFolderRecursive(sessionPath);
             console.log(chalk.red(`🗑️ Force cleaned: ${kingbadboiNumber}`));
         }
-        
-        if (rentbotTracker.has(kingbadboiNumber)) {
-            const tracker = rentbotTracker.get(kingbadboiNumber);
-            if (tracker.connection) {
-                try {
-                    tracker.connection.end();
-                    tracker.connection.ws?.close();
-                } catch (e) {
-                    // Ignore
-                }
-            }
-            rentbotTracker.delete(kingbadboiNumber);
-        }
-        
+        rentbotTracker.delete(kingbadboiNumber);
         return true;
     } catch (e) {
         console.log(chalk.red(`❌ Error force cleaning ${kingbadboiNumber}: ${e.message}`));
@@ -279,29 +293,15 @@ function forceCleanupSession(kingbadboiNumber) {
 
 // Unpair WITHOUT touching followed channels: never call sock.logout()
 // (remove-companion) and never newsletterUnfollow here — unpairing the
-// bot must not unfollow the channels it followed. Just close the socket,
-// forget the tracker (so a re-pair in this process re-runs autofollow)
-// and delete the local session folder.
+// bot must not unfollow the channels it followed. Stop the socket,
+// wait for writes to drain, then delete the local session folder.
 async function unpairSession(kingbadboiNumber) {
     const tracker = rentbotTracker.get(kingbadboiNumber);
-    if (tracker) {
-        tracker._unpairing = true; // close handler must not reconnect
-        tracker._autoActionsDone = false;
-        tracker.disconnected = true;
-        tracker.online = false;
-        const conn = tracker.connection;
-        tracker.connection = null;
-        if (conn) {
-            try { conn.end && conn.end(); } catch (e) {}
-            try { conn.ws && conn.ws.close && conn.ws.close(); } catch (e) {}
-        }
-        rentbotTracker.delete(kingbadboiNumber);
-    }
+    if (tracker) tracker._autoActionsDone = false;
+    await stopSocketAndWait(kingbadboiNumber, tracker);
+    rentbotTracker.delete(kingbadboiNumber);
     followedByNumber.delete(kingbadboiNumber);
     try { connectedWelcome.clearWelcome(kingbadboiNumber); } catch (e) {}
-    // Give the socket a moment to close before removing creds, so a late
-    // creds.update cannot recreate a half session folder.
-    await sleep(500);
     const sessionPath = sessionPathFor(kingbadboiNumber);
     if (fs.existsSync(sessionPath)) deleteFolderRecursive(sessionPath);
     console.log(chalk.yellow(`🔌 Unpaired ${kingbadboiNumber} (followed channels left untouched)`));
@@ -377,8 +377,32 @@ async function startpairing(kingbadboiNumber) {
     
     const {
         state,
-        saveCreds
+        saveCreds: rawSaveCreds
     } = await useMultiFileAuthState(sessionPath);
+    // ENOENT guard: a creds write must never crash or resurrect a
+    // half-deleted folder. While clearing (force re-pair/unpair) skip
+    // writes entirely; otherwise ensure the folder exists first.
+    const saveCreds = async () => {
+        if (tracker._clearing) return;
+        try {
+            ensureDirectoryExists(sessionPath);
+            await rawSaveCreds();
+        } catch (e) {
+            if (e && e.code === 'ENOENT' && !tracker._clearing) {
+                try { ensureDirectoryExists(sessionPath); await rawSaveCreds(); } catch (e2) {}
+            } else if (!tracker._clearing) {
+                console.log(chalk.yellow(`⚠️ saveCreds failed for ${kingbadboiNumber}: ${e.message}`));
+            }
+        }
+    };
+    if (state.keys && typeof state.keys.set === 'function') {
+        const rawKeysSet = state.keys.set.bind(state.keys);
+        state.keys.set = async (data) => {
+            if (tracker._clearing) return;
+            try { ensureDirectoryExists(sessionPath); } catch (e) {}
+            return rawKeysSet(data);
+        };
+    }
 
     // Fresh (unregistered) pairing = new pair after an unpair: auto-actions
     // must run again so autofollow re-follows every channel. The once-per-
@@ -386,6 +410,11 @@ async function startpairing(kingbadboiNumber) {
     // users never got their channels followed again.
     // Preserve across the 515 restart during first pairing.
     tracker._isFreshPair = tracker._isFreshPair || !state.creds.registered;
+    tracker._clearing = false;
+    tracker._unpairing = false;
+    // Unregistered = pairing in progress until 'open'. During this
+    // window 401/515/watchdog must never delete the session.
+    if (!state.creds.registered) pairState.markPairing(tracker);
     if (!state.creds.registered) {
         tracker._autoActionsDone = false;
         tracker._unpairing = false;
@@ -472,8 +501,15 @@ async function startpairing(kingbadboiNumber) {
         }
         
         setTimeout(async () => {
+            if (pairState.isStaleSocket(tracker, bad) || tracker._clearing) return;
+            if (!pairState.shouldRequestCode(tracker)) {
+                console.log(chalk.yellow(`⏳ Pair code already issued for ${kingbadboiNumber}, not re-issuing`));
+                return;
+            }
             try {
                 let code = await bad.requestPairingCode(phoneNumber, 'YOURMD12');
+                tracker._codeIssuedAt = Date.now();
+                pairState.markPairing(tracker);
                 code = code?.match(/.{1,4}/g)?.join("-") || code;
                 
                 console.log(chalk.bgGreen.black(`📱 Pairing code issued for ${kingbadboiNumber} (code not logged)`));
@@ -846,9 +882,19 @@ async function startpairing(kingbadboiNumber) {
     bad.ev.on("connection.update", async (update) => {
         const { connection, lastDisconnect } = update;
         const tracker = rentbotTracker.get(kingbadboiNumber);
+        // Stale socket (force re-pair/unpair already replaced it): its
+        // 401/515/close must not clean or reconnect the NEW session.
+        if (pairState.isStaleSocket(tracker, bad)) return;
+        // After a backoff sleep, only reconnect if this tracker is still
+        // the live one (force re-pair may have replaced it meanwhile).
+        const reconnectIfCurrent = () => {
+            if (rentbotTracker.get(kingbadboiNumber) === tracker && !tracker._clearing && !tracker._unpairing) {
+                queuePairing(kingbadboiNumber);
+            }
+        };
 
         if (connection === "close") {
-            if (tracker) { tracker.disconnected = true; tracker.online = false; }
+            if (tracker) { tracker.disconnected = true; tracker.online = false; tracker.connection = null; }
             if (global.pairEvents) global.pairEvents.emit('disconnected', { number: kingbadboiNumber });
             if (tracker && tracker._unpairing) {
                 // Deliberate unpair: do not reconnect, do not unfollow
@@ -865,35 +911,42 @@ async function startpairing(kingbadboiNumber) {
                 console.log(chalk.red.bold(`❌ Error 405 for ${kingbadboiNumber}: keeping session, reconnecting...`));
                 tracker.connection = null;
                 await sleep(10000);
-                queuePairing(kingbadboiNumber);
+                reconnectIfCurrent();
                 return;
             } else if (reason === 440) {
                 if (tracker.retryCount < MAX_RETRIES_440) {
                     console.warn(chalk.yellow(`⚠️ Error 440 for ${kingbadboiNumber}. Retry ${tracker.retryCount}/${MAX_RETRIES_440}...`));
                     await sleep(3000);
-                    queuePairing(kingbadboiNumber);
+                    reconnectIfCurrent();
                 } else {
                     console.error(chalk.red.bold(`❌ 440 after ${MAX_RETRIES_440} attempts for ${kingbadboiNumber}: keeping session, retry in 60s`));
                     tracker.retryCount = 0;
                     await sleep(60000);
-                    queuePairing(kingbadboiNumber);
+                    reconnectIfCurrent();
                 }
             } else if (reason === DisconnectReason.badSession) {
                 // 500 Invalid Session after idle is usually recoverable:
                 // deleting the folder forced re-pair. Keep + reconnect.
                 console.log(chalk.red(`❌ Invalid Session (500) for ${kingbadboiNumber}: keeping session, reconnecting...`));
                 await sleep(10000);
-                queuePairing(kingbadboiNumber);
+                reconnectIfCurrent();
             } else if (reason === DisconnectReason.loggedOut) {
-                // User unpaired from phone. Never unfollow channels here;
-                // just forget local state so the next pair re-runs
-                // autofollow and re-follows anything WhatsApp dropped.
+                // 401 during pairing is handshake churn, NOT a confirmed
+                // logout: reconnect the SAME session, never delete it.
+                // Only a registered session outside pairing is cleaned.
+                let registered = false;
+                try { registered = !!JSON.parse(fs.readFileSync(path.join(sessionPathFor(kingbadboiNumber), 'creds.json'), 'utf8'))?.registered; } catch (e) {}
+                if (!pairState.shouldCleanupOn401(tracker, registered)) {
+                    console.log(chalk.yellow(`🔄 401 during pairing for ${kingbadboiNumber}: keeping session, reconnecting same session...`));
+                    await sleep(3000);
+                    if (!tracker._clearing && !tracker._unpairing) reconnectIfCurrent();
+                    return;
+                }
                 console.log(chalk.bgRed(`❌ ${kingbadboiNumber} logged out`));
                 if (tracker) tracker._autoActionsDone = false;
                 followedByNumber.delete(kingbadboiNumber);
                 try { connectedWelcome.clearWelcome(kingbadboiNumber); } catch (e) {}
-                forceCleanupSession(kingbadboiNumber);
-                if (tracker) tracker.disconnected = true;
+                await forceCleanupSession(kingbadboiNumber);
             } else if (reason === DisconnectReason.connectionClosed || 
                        reason === DisconnectReason.connectionLost || 
                        reason === DisconnectReason.timedOut) {
@@ -901,16 +954,22 @@ async function startpairing(kingbadboiNumber) {
                 if (isValid) {
                     console.log(chalk.yellow(`🔄 Reconnecting ${kingbadboiNumber}...`));
                     await sleep(3000);
-                    queuePairing(kingbadboiNumber);
+                    reconnectIfCurrent();
+                } else if (pairState.isPairingInProgress(tracker)) {
+                    console.log(chalk.yellow(`🔄 Session not ready during pairing for ${kingbadboiNumber}: reconnecting same session...`));
+                    await sleep(3000);
+                    if (!tracker._clearing && !tracker._unpairing) reconnectIfCurrent();
                 } else {
                     console.log(chalk.red(`❌ Invalid session for ${kingbadboiNumber}: cleaning stale session`));
                     if (tracker) { tracker.disconnected = true; tracker.online = false; }
-                    forceCleanupSession(kingbadboiNumber);
+                    await forceCleanupSession(kingbadboiNumber);
                 }
             } else if (reason === DisconnectReason.restartRequired) {
-                console.log(chalk.blue(`🔄 Restart required for ${kingbadboiNumber}`));
+                // 515 is the normal post-pairing restart: reconnect the
+                // SAME session, pairing flag stays until 'open'.
+                console.log(chalk.blue(`🔄 Restart required (515) for ${kingbadboiNumber}, reconnecting same session`));
                 await sleep(2000);
-                queuePairing(kingbadboiNumber);
+                reconnectIfCurrent();
             } else {
                 console.log(chalk.magenta(`❓ Unknown DisconnectReason ${reason} for ${kingbadboiNumber}`));
                 // Pehle 2 retries ke baad socket hamesha ke liye murda reh
@@ -918,7 +977,7 @@ async function startpairing(kingbadboiNumber) {
                 // ke saath retry jaari rakho, session delete nahi hota.
                 tracker.retryCount = (tracker.retryCount || 0) + 1;
                 await sleep(Math.min(60000, 5000 * tracker.retryCount));
-                queuePairing(kingbadboiNumber);
+                reconnectIfCurrent();
             }
         } else if (connection === "open") {
                         console.log(chalk.bgGreen.black(`✅ Connected: ${kingbadboiNumber}`));
@@ -933,6 +992,7 @@ async function startpairing(kingbadboiNumber) {
             tracker.retryCount = 0;
             tracker.disconnected = false;
             tracker.online = true;
+            pairState.clearPairing(tracker);
             tracker.lastActivity = Date.now();
             
             // No presence keep-alive: Baileys keepAliveIntervalMs ping is
