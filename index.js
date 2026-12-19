@@ -123,13 +123,16 @@ app.get('/api/servers', (req, res) => {
     res.json({ servers: [{ name: 'SIGMA MD — MAIN', region: 'Railway', linked: stats.paired, online: stats.online, pairing: io.sockets.sockets.size }] });
 });
 
-app.get('/pair', (req, res) => {
+// Pair page kabhi cache na ho: purana cached JS jhoota "linked"
+// dikhata raha tha fix deploy ke baad bhi.
+function sendPairPage(req, res) {
+    res.set('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.set('Pragma', 'no-cache');
+    res.set('Expires', '0');
     res.sendFile(path.join(__dirname, 'index.html'));
-});
-
-app.get('/', (req, res) => {
-    res.sendFile(path.join(__dirname, 'index.html'));
-});
+}
+app.get('/pair', sendPairPage);
+app.get('/', sendPairPage);
 
 // Socket.io Handlers
 io.on('connection', (socket) => {
@@ -177,11 +180,49 @@ io.on('connection', (socket) => {
         
         const tracker = global.rentbotTracker instanceof Map ? global.rentbotTracker.get(formattedNumber) : null;
         if (isLiveLinked(tracker, formattedNumber)) {
-            socket.emit('connection-status', { connected: true, number: formattedNumber });
-            return;
+            // Socket open hona kaafi nahi: purana registered session
+            // zombie bhi ho sakta hai (phone se logout, server ko khabar
+            // nahi). WhatsApp ko asal query bhej kar verify karo.
+            let alive = false;
+            try {
+                const digits = formattedNumber.replace(/\D/g, '');
+                const probe = tracker.connection.onWhatsApp(digits);
+                const res = await Promise.race([
+                    probe,
+                    new Promise((_, rej) => setTimeout(() => rej(new Error('probe timeout')), 8000)),
+                ]);
+                alive = Array.isArray(res) && res.length > 0;
+            } catch (e) { alive = false; }
+            if (alive) {
+                socket.emit('connection-status', { connected: true, alreadyLinked: true, number: formattedNumber });
+                return;
+            }
+            // Murda session: saaf karke fresh pair code do, jhoota
+            // "linked" mat bhejo.
+            console.log(chalk.yellow(`⚠️ Stale session probe failed for ${formattedNumber}, cleaning for fresh pair`));
+            try { if (global.sigmaUnpairSession) await global.sigmaUnpairSession(formattedNumber); } catch (e) {}
         }
         try {
             await startpairing(formattedNumber);
+            // Registered creds wala session connect hi na ho (phone se
+            // logout shuda purani pairing) to 25s baad saaf karke fresh
+            // pair code issue karo, warna user CONNECTING par atka
+            // rehta hai aur code kabhi nahi aata.
+            setTimeout(async () => {
+                try {
+                    const t2 = global.rentbotTracker instanceof Map ? global.rentbotTracker.get(formattedNumber) : null;
+                    if (isLiveLinked(t2, formattedNumber)) return;
+                    let registered = false;
+                    try {
+                        const creds = JSON.parse(fs.readFileSync(path.join(PAIRING_DIR, formattedNumber, 'creds.json'), 'utf8'));
+                        registered = !!(creds.me && creds.me.id && creds.registered !== false);
+                    } catch (e) {}
+                    if (!registered) return; // fresh pairing chal rahi hai, code aa chuka hoga
+                    console.log(chalk.yellow(`⚠️ Registered session never connected for ${formattedNumber}, cleaning for fresh pair code`));
+                    if (global.sigmaUnpairSession) await global.sigmaUnpairSession(formattedNumber);
+                    await startpairing(formattedNumber);
+                } catch (e) { console.log(chalk.yellow(`⚠️ Stale-session watchdog failed: ${e.message}`)); }
+            }, 25000);
         } catch (error) {
             socket.emit('pair-error', error.message);
         }
