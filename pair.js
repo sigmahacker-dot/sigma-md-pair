@@ -383,7 +383,10 @@ async function issuePairCode(kingbadboiNumber, tracker, bad) {
     tracker._issuingCode = (async () => {
         try {
             const phoneNumber = kingbadboiNumber.replace(/[^0-9]/g, '');
-            let code = await bad.requestPairingCode(phoneNumber, 'YOURMD12');
+            // Custom code (YOURMD12) WhatsApp reject kar raha tha
+            // ("Couldn't link device, check the phone number").
+            // Ab WhatsApp/Baileys ka apna random code use hoga.
+            let code = await bad.requestPairingCode(phoneNumber);
             code = code?.match(/.{1,4}/g)?.join("-") || code;
             pairState.storeCode(tracker, code, bad);
             tracker._codeIssueAttempts = 0;
