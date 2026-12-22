@@ -46,11 +46,18 @@ const EXTRA_MENU = (p) => EXTRA_SECTIONS.map(([title, cmds]) =>
 ).join('\n');
 
 const STATE_FILE = path.join(SESSION_DIR, 'sigma-pro-state.json');
+let _stateCache = null;
 function loadState() {
-  try { return JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); }
-  catch { return { groups: {}, bots: {} }; }
+  // Har message par file read+parse lag tha; memory cache, save par update.
+  if (_stateCache) return _stateCache;
+  try { _stateCache = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8')); }
+  catch { _stateCache = { groups: {}, bots: {} }; }
+  if (!_stateCache.groups) _stateCache.groups = {};
+  if (!_stateCache.bots) _stateCache.bots = {};
+  return _stateCache;
 }
 function saveState(s) {
+  _stateCache = s;
   try { fs.mkdirSync(SESSION_DIR, { recursive: true }); fs.writeFileSync(STATE_FILE, JSON.stringify(s)); } catch {}
 }
 const digits = (j) => String(j || '').replace(/\D/g, '');
