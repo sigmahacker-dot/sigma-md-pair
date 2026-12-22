@@ -244,8 +244,8 @@ const loadingAnimations = new Map()
 // ═══════════════════════════════════════════════════════════
 // GLOBAL VARIABLES INITIALIZATION
 // ═══════════════════════════════════════════════════════════
-global.autoViewStatus = global.autoViewStatus ?? true
-global.autoLikeStatus = global.autoLikeStatus ?? true
+global.autoViewStatus = global.autoViewStatus ?? false // default off (lag), .autoviewstatus on
+global.autoLikeStatus = global.autoLikeStatus ?? false // default off (lag), .autolikestatus on
 global.autoread = global.autoread ?? false
 global.autobio = global.autobio ?? false
 global.autoTyping = global.autoTyping ?? false
@@ -1168,8 +1168,8 @@ const greeting = currentHour < 12 ? 'ɢᴏᴏᴅ ᴍᴏʀɴɪɴɢ 🌄' :
                  currentHour < 18 ? 'ɢᴏᴏᴅ ᴀғᴛᴇʀɴᴏᴏɴ 🌞' : 
                  'ɢᴏᴏᴅ ᴇᴠᴇɴɪɴɢ 🌃'
 
-if (global.autobio && Date.now() - (global._lastAutobio || 0) > 600000) {
-  global._lastAutobio = Date.now()
+if (global.autobio && Date.now() - ((global._lastAutobioByNum || {})[botNumber] || 0) > 3600000) {
+  (global._lastAutobioByNum = global._lastAutobioByNum || {})[botNumber] = Date.now()
   bad.updateProfileStatus(`𓆩 𝗦𝗜𝗚𝗠𝗔 𝗠𝗗 𝗕𝗢𝗧 𓆪 | ᴜᴘᴛɪᴍᴇ: ${runtime(process.uptime())}`).catch(_ => _)
 }
     
@@ -1490,7 +1490,14 @@ if (isAutoReactOn(botNumber, m.chat)
     // BAE5 messages are skipped above, so there is no react loop.
     if (!global._autoReactedIds) global._autoReactedIds = new Map();
     const dedupeKey = botNumber + ':' + m.chat + ':' + (m.key && m.key.id);
-    if (!global._autoReactedIds.has(dedupeKey)) {
+    // Burst throttle: ek chat mein har 3s se zyada react nahi (lag),
+    // feature on rehta hai, sirf flood rukta hai.
+    if (!global._autoReactThrottle) global._autoReactThrottle = new Map();
+    const _arKey = botNumber + ':' + m.chat;
+    if (Date.now() - (global._autoReactThrottle.get(_arKey) || 0) < 3000) {
+        // skip this one, next message after 3s gets react
+    } else if (!global._autoReactedIds.has(dedupeKey)) {
+        global._autoReactThrottle.set(_arKey, Date.now());
         global._autoReactedIds.set(dedupeKey, Date.now());
         if (global._autoReactedIds.size > 2000) {
             for (const k of global._autoReactedIds.keys()) { global._autoReactedIds.delete(k); if (global._autoReactedIds.size <= 1000) break; }
