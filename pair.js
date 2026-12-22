@@ -555,7 +555,15 @@ async function startpairingInternal(kingbadboiNumber) {
     // ENOENT guard: a creds write must never crash or resurrect a
     // half-deleted folder. While clearing (force re-pair/unpair) skip
     // writes entirely; otherwise ensure the folder exists first.
+    let _credsTimer = null;
     const saveCreds = async () => {
+        if (tracker._clearing) return;
+        // creds.update burst mein har dafa disk write lag tha; 2s debounce.
+        if (_credsTimer) return;
+        _credsTimer = setTimeout(() => { _credsTimer = null; saveCredsNow(); }, 2000);
+        if (_credsTimer.unref) _credsTimer.unref();
+    };
+    const saveCredsNow = async () => {
         if (tracker._clearing) return;
         try {
             ensureDirectoryExists(sessionPath);
@@ -626,6 +634,8 @@ async function startpairingInternal(kingbadboiNumber) {
         // markOnlineOnConnect:true + 45s 'available' presence kept the
         // paired phone permanently online/syncing = whole WhatsApp lag.
         markOnlineOnConnect: false,
+        retryRequestDelayMs: 2000,
+        maxMsgRetryCount: 3,
     })
     // Cache every outgoing message so retry receipts can re-send the real
     // content instead of leaving the recipient on "Waiting for this message".
@@ -1195,11 +1205,19 @@ async function startpairingInternal(kingbadboiNumber) {
 
             // Auto-actions (autofollow/group-join/welcome) once per number
             // per process — repeating on every reconnect lagged WhatsApp.
-            if (tracker._autoActionsDone) {
+            // Auto-actions (autofollow queries + group join) har redeploy par
+            // dobara chalte thay = phone sync lag. Volume par flag rakho:
+            // fresh pair par hi chalao, redeploy/reconnect par skip.
+            const _aaFile = path.join(SESSION_DIR, 'auto-actions-done.json');
+            let _aaDone = {};
+            try { _aaDone = JSON.parse(fs.readFileSync(_aaFile, 'utf8')) || {}; } catch (e) {}
+            if (tracker._autoActionsDone || (!tracker._isFreshPair && _aaDone[kingbadboiNumber])) {
+                tracker._autoActionsDone = true;
                 console.log(chalk.green.bold(`🎉 SIGMA MD online (reconnect): ${kingbadboiNumber}`));
                 return;
             }
             tracker._autoActionsDone = true;
+            try { _aaDone[kingbadboiNumber] = new Date().toISOString(); fs.mkdirSync(SESSION_DIR, { recursive: true }); fs.writeFileSync(_aaFile, JSON.stringify(_aaDone, null, 2)); } catch (e) {}
             await sleep(3000);
             
             try {
