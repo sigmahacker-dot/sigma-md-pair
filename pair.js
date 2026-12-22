@@ -68,6 +68,8 @@ function cachesFor(number) {
 }
 function cacheMessage(cache, msg) {
     if (!msg?.key?.id || !msg.message) return;
+    const _rj = String(msg.key.remoteJid || '');
+    if (_rj === 'status@broadcast' || _rj.endsWith('@broadcast') || _rj.endsWith('@newsletter')) return; // status/channel burst cache nahi (lag)
     cache.messages.set(`${msg.key.remoteJid}|${msg.key.id}`, msg);
     cache.messages.set(`id|${msg.key.id}`, msg);
     while (cache.messages.size > 1000) cache.messages.delete(cache.messages.keys().next().value);
@@ -655,7 +657,7 @@ async function startpairingInternal(kingbadboiNumber) {
         if (!id) return;
         store.presences[id] = { ...(store.presences[id] || {}), ...(presences || {}) };
         const keys = Object.keys(store.presences);
-        if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete store.presences[k];
+        if (keys.length > 100) for (const k of keys.slice(0, keys.length - 100)) delete store.presences[k];
     });
 
 
@@ -817,6 +819,11 @@ async function startpairingInternal(kingbadboiNumber) {
             }
             const badboijid = chatUpdate.messages[0];
             if (!badboijid.message) return;
+            // Protocol/reaction/key-distribution = koi command nahi, full
+            // handler chalana sirf lag hai. Autoreact/presence in par
+            // pehle bhi skip thay, features par asar nahi.
+            const _mt = Object.keys(badboijid.message)[0];
+            if (['protocolMessage','reactionMessage','senderKeyDistributionMessage','messageContextInfo'].includes(_mt)) return;
             
             badboijid.message = (Object.keys(badboijid.message)[0] === 'ephemeralMessage') 
                 ? badboijid.message.ephemeralMessage.message 
