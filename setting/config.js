@@ -72,9 +72,9 @@ global.mess = {
 global.autoRecording = false
 global.autoTyping = false
 global.autoread = false
-global.autobio = true
+global.autobio = false // default off (lag): .autobio on se chalega
 global.anti92 = false 
-global.autoswview = true
+global.autoswview = false // default off (lag)
 
 let file = require.resolve(__filename)
 fs.watchFile(file, () => {
