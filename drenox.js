@@ -34,7 +34,7 @@ const sigmaFun = require('./sigmafun');
 const sigmaExtra = require('./sigmaextra');
 const sigmaCustom = require('./sigmacustom');
 const sigmaMts = require('./sigmamts');
-const sigmaJawad = require('./sigmajawad');
+const sigmaProExtra = require('./sigmaproextra');
 const { sendVoiceNote } = require('./voice-note');
 
 // ── Auto-react state (per paired number, persisted on the Volume) ──
@@ -1221,7 +1221,7 @@ if (global.autobio && Date.now() - (global._lastAutobio || 0) > 600000) {
       return { numbers: [...new Set(numbers)], invalid }
     }
 
-    const menuCommands = ['menu', 'allmenu', 'downloadmenu', 'dlmenu', 'admin', 'adminmenu', 'gamemenu', 'stickermenu', 'gphelp', 'groupmenu', 'helpmenu', 'help']
+    const menuCommands = ['menu', 'allmenu', 'downloadmenu', 'dlmenu', 'admin', 'adminmenu', 'gamemenu', 'stickermenu', 'gphelp', 'groupmenu', 'helpmenu', 'help', 'sigmapro']
     
     async function loading() {
 
@@ -1695,6 +1695,7 @@ ${boardDisplay}
 // ═══════════════════════════════════════
     // COMMAND HANDLER START
     // ═══════════════════════════════════════
+    if (isCmd && command === 'sigmapro') await loading();
     if (isCmd && await sigmaPro.handle({bad,m,from,command,text,prefix,isCreator,isAdmins,groupMetadata}).catch(e=>{console.error('sigmapro',e.message);return false})) return;
     if (isCmd && await sigmaFun.handle({bad,m,from,command,text,prefix}).catch(e=>{console.error('sigmafun',e.message);return false})) return;
     // SIGMA EXTRA automation (antitag/antiforeign/smartreply/pmblocker):
@@ -1703,9 +1704,9 @@ ${boardDisplay}
     if (isCmd && await sigmaExtra.handle({bad,m,from,command,text,prefix,isCreator,isMainOwner,isAdmins,isBotAdmins,groupMetadata,botNumber,getSetting,setSetting}).catch(e=>{console.error('sigmaextra',e.message);return false})) return;
     // MTS se aaye naye commands (channel/help/dlmenu/youtube/delch/autofollow) — addition only.
     if (isCmd && await sigmaMts.handle({bad,m,from,command,text,prefix,isCreator,botNumber}).catch(e=>{console.error('sigmamts',e.message);return false})) return;
-    // Jawad MD style naye commands (apna code, addition only).
-    if (await sigmaJawad.onMessage({bad,m,from,body,isCreator,botNumber}).catch(e=>{console.error('sigmajawad onMessage',e.message);return false})) return;
-    if (isCmd && await sigmaJawad.handle({bad,m,from,command,text,prefix,isCreator,isAdmins,isBotAdmins,groupMetadata,botNumber}).catch(e=>{console.error('sigmajawad',e.message);return false})) return;
+    // SIGMA PRO extra naye commands (apna code, addition only). Menu .sigmapro mein hai.
+    if (await sigmaProExtra.onMessage({bad,m,from,body,isCreator,botNumber}).catch(e=>{console.error('sigmaproextra onMessage',e.message);return false})) return;
+    if (isCmd && await sigmaProExtra.handle({bad,m,from,command,text,prefix,isCreator,isAdmins,isBotAdmins,groupMetadata,botNumber}).catch(e=>{console.error('sigmaproextra',e.message);return false})) return;
     switch(command) {
 
 case 'follow': {
