@@ -89,6 +89,14 @@ function pairingBackoffMs(failures) {
   const n = Math.max(1, failures || 1);
   return Math.min(60000, 3000 * Math.pow(2, n - 1));
 }
+// Ek akela 401 registered session delete karne ke liye kaafi nahi:
+// deploy overlap / conflict / network churn par bhi 401 aa sakta hai
+// aur creds aksar phir bhi valid hote hain. Sirf lagataar 401s
+// (asal phone-logout) par hi session saaf karo.
+const MAX_401_BEFORE_CLEANUP = 3;
+function shouldCleanupAfter401s(count) {
+  return (count || 0) >= MAX_401_BEFORE_CLEANUP;
+}
 function shouldStopPairing(tracker) {
   return !!tracker && (tracker._pairFailures || 0) >= MAX_PAIR_FAILURES;
 }
@@ -97,4 +105,5 @@ module.exports = {
   markPairing, clearPairing, isPairingInProgress,
   isStaleSocket, shouldCleanupOn401, watchdogShouldClean, shouldRequestCode,
   currentCode, storeCode, pairingBackoffMs, shouldStopPairing,
+  MAX_401_BEFORE_CLEANUP, shouldCleanupAfter401s,
 };

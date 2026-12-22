@@ -84,4 +84,11 @@ const sockB = { id: 'B' };
   assert.strictEqual(t._codeRequested, false);
 }
 
+// Akela 401 session delete nahi karega, lagataar 401s par hi cleanup
+{
+  assert.strictEqual(ps.shouldCleanupAfter401s(1), false);
+  assert.strictEqual(ps.shouldCleanupAfter401s(2), false);
+  assert.strictEqual(ps.shouldCleanupAfter401s(3), true);
+}
+
 console.log('pair-state tests: ALL PASS');

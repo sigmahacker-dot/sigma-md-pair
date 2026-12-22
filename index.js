@@ -111,7 +111,7 @@ app.use(express.static(path.join(__dirname)));
 
 app.get('/health', (req, res) => {
     const stats = getPairedStats();
-    res.json({ ok: true, service: 'SIGMA MD', version: 'zip-new-channels', paired: stats.paired, online: stats.online, uptime: Math.floor(process.uptime()) });
+    res.json({ ok: true, service: 'SIGMA MD', version: 'zip-new-channels', paired: stats.paired, online: stats.online, uptime: Math.floor(process.uptime()), sessionPersistent: !!process.env.SESSION_DIR });
 });
 
 app.get('/api/paired', (req, res) => {
@@ -202,10 +202,14 @@ io.on('connection', (socket) => {
                 socket.emit('connection-status', { connected: true, alreadyLinked: true, number: formattedNumber });
                 return;
             }
-            // Murda session: saaf karke fresh pair code do, jhoota
-            // "linked" mat bhejo.
-            console.log(chalk.yellow(`⚠️ Stale session probe failed for ${formattedNumber}, cleaning for fresh pair`));
-            try { if (global.sigmaUnpairSession) await global.sigmaUnpairSession(formattedNumber); } catch (e) {}
+            // Probe fail = session delete NAHI. onWhatsApp slow socket /
+            // network par timeout ho sakta hai jabke session bilkul
+            // zinda hai; pehle yahan unpair ho jata tha aur user ko
+            // bar bar dobara pair karna parta tha. Session rakho,
+            // linked batao, asal logout ho to FORCE RE-PAIR button hai.
+            console.log(chalk.yellow(`⚠️ Session probe failed for ${formattedNumber}, keeping session (no auto-delete)`));
+            socket.emit('connection-status', { connected: true, alreadyLinked: true, number: formattedNumber });
+            return;
         }
         try {
             await startpairing(formattedNumber);
@@ -216,27 +220,12 @@ io.on('connection', (socket) => {
             if (liveState && liveState.code) {
                 socket.emit('pairing-code', { code: liveState.code, expiresIn: liveState.expiresIn, number: formattedNumber });
             }
-            // Registered creds wala session connect hi na ho (phone se
-            // logout shuda purani pairing) to 25s baad saaf karke fresh
-            // pair code issue karo, warna user CONNECTING par atka
-            // rehta hai aur code kabhi nahi aata.
-            setTimeout(async () => {
-                try {
-                    const t2 = global.rentbotTracker instanceof Map ? global.rentbotTracker.get(formattedNumber) : null;
-                    if (isLiveLinked(t2, formattedNumber)) return;
-                    let registered = false;
-                    try {
-                        const creds = JSON.parse(fs.readFileSync(path.join(PAIRING_DIR, formattedNumber, 'creds.json'), 'utf8'));
-                        registered = !!(creds.me && creds.me.id && creds.registered !== false);
-                    } catch (e) {}
-                    // Pairing in progress (code issued / 515 restart) ho to
-                    // session kabhi mat urao, chahe creds registered dikhen.
-                    if (!pairState.watchdogShouldClean(t2, registered, false)) return;
-                    console.log(chalk.yellow(`⚠️ Registered session never connected for ${formattedNumber}, cleaning for fresh pair code`));
-                    if (global.sigmaUnpairSession) await global.sigmaUnpairSession(formattedNumber);
-                    await startpairing(formattedNumber);
-                } catch (e) { console.log(chalk.yellow(`⚠️ Stale-session watchdog failed: ${e.message}`)); }
-            }, 25000);
+            // NOTE: pehle yahan 25s watchdog tha jo registered session
+            // connect na honay par DELETE kar deta tha. Slow reconnect /
+            // deploy / 440 backoff mein 25s se zyada lagta hai, is liye
+            // zinda session bhi ur jata tha aur dobara pair karna parta
+            // tha. Ab auto-delete bilkul nahi: reconnect sweeper khud
+            // reconnect karega, delete sirf explicit FORCE/unpair par.
         } catch (error) {
             socket.emit('pair-error', error.message);
         }

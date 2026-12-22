@@ -249,6 +249,39 @@ async function validateSession(kingbadboiNumber) {
     }
 }
 
+// creds.json backup: deploy ke waqt container kill ho to Baileys ki
+// aadhi likhi creds.json corrupt ho jati thi, phir session invalid
+// samajh kar delete ho jata tha aur dobara pair karna parta tha.
+// Valid registered creds ki .bak copy rakho, corrupt/missing ho to
+// wahi restore karo.
+function backupCreds(sessionPath) {
+    try {
+        const credsPath = path.join(sessionPath, 'creds.json');
+        const creds = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
+        if (creds && creds.registered && creds.me && creds.me.id) {
+            fs.copyFileSync(credsPath, credsPath + '.bak');
+        }
+    } catch (e) {}
+}
+function restoreCredsIfNeeded(sessionPath) {
+    const credsPath = path.join(sessionPath, 'creds.json');
+    try {
+        const creds = JSON.parse(fs.readFileSync(credsPath, 'utf8'));
+        if (creds && typeof creds === 'object') return false;
+        throw new Error('creds not an object');
+    } catch (e) {
+        try {
+            const bak = JSON.parse(fs.readFileSync(credsPath + '.bak', 'utf8'));
+            if (bak && bak.registered && bak.me && bak.me.id) {
+                fs.copyFileSync(credsPath + '.bak', credsPath);
+                console.log(chalk.yellow(`♻️ Restored creds.json from backup: ${sessionPath}`));
+                return true;
+            }
+        } catch (e2) {}
+        return false;
+    }
+}
+
 // Stop a socket WITHOUT logout (logout would unfollow channels and
 // invalidate pairing): detach it from the tracker, remove its creds /
 // connection listeners so no late write or 401 can touch the session
@@ -341,6 +374,31 @@ function cleanupExpiredSessions() {
 }
 
 setInterval(cleanupExpiredSessions, 60 * 60 * 1000);
+
+// Auto-reconnect sweeper: koi registered number disconnect ho kar
+// reconnect timer kho de (deploy, 440 backoff, unknown reason) to
+// woh hamesha ke liye off reh jata tha aur user ko lagta tha dobara
+// pair karna parega. Har minute check: registered + offline +
+// pairing/unpair nahi chal raha + socket band hai to reconnect.
+setInterval(() => {
+    try {
+        for (const [number, tracker] of rentbotTracker.entries()) {
+            if (!tracker || tracker._clearing || tracker._unpairing) continue;
+            if (tracker.online && isSocketOpen(tracker.connection)) continue;
+            if (pairState.isPairingInProgress(tracker)) continue;
+            if (tracker._starting) continue;
+            let registered = false;
+            try { registered = !!JSON.parse(fs.readFileSync(path.join(sessionPathFor(number), 'creds.json'), 'utf8'))?.registered; } catch (e) {}
+            if (!registered) continue;
+            const lastTry = tracker._lastSweepReconnectAt || 0;
+            if (Date.now() - lastTry < 90000) continue;
+            tracker._lastSweepReconnectAt = Date.now();
+            console.log(chalk.yellow(`♻️ Sweeper reconnecting offline registered session: ${number}`));
+            tracker._reconnectPending = true;
+            queuePairing(number).catch(() => {});
+        }
+    } catch (e) { console.log(chalk.yellow(`⚠️ Reconnect sweeper error: ${e.message}`)); }
+}, 60 * 1000);
 
 function ensureDirectoryExists(dirPath) {
     if (!fs.existsSync(dirPath)) {
@@ -486,7 +544,8 @@ async function startpairingInternal(kingbadboiNumber) {
     
     const sessionPath = sessionPathFor(kingbadboiNumber);
     ensureDirectoryExists(sessionPath);
-    
+    restoreCredsIfNeeded(sessionPath);
+
     const {
         state,
         saveCreds: rawSaveCreds
@@ -499,6 +558,10 @@ async function startpairingInternal(kingbadboiNumber) {
         try {
             ensureDirectoryExists(sessionPath);
             await rawSaveCreds();
+            if (!tracker._lastCredsBackupAt || Date.now() - tracker._lastCredsBackupAt > 30000) {
+                tracker._lastCredsBackupAt = Date.now();
+                backupCreds(sessionPath);
+            }
         } catch (e) {
             if (e && e.code === 'ENOENT' && !tracker._clearing) {
                 try { ensureDirectoryExists(sessionPath); await rawSaveCreds(); } catch (e2) {}
@@ -1048,6 +1111,18 @@ async function startpairingInternal(kingbadboiNumber) {
                     if (!tracker._clearing && !tracker._unpairing) reconnectIfCurrent();
                     return;
                 }
+                // Akela 401 = session delete NAHI. Deploy overlap / doosra
+                // instance / network churn par bhi 401 aata hai aur creds
+                // aksar valid rehte hain; pehle hi delete karne se user ko
+                // bar bar dobara pair karna parta tha. Lagataar 401s
+                // (asal phone logout) par hi saaf karo.
+                tracker._401Count = (tracker._401Count || 0) + 1;
+                if (!pairState.shouldCleanupAfter401s(tracker._401Count)) {
+                    console.log(chalk.yellow(`🔄 401 #${tracker._401Count} for ${kingbadboiNumber}: keeping session, reconnecting same session...`));
+                    await sleep(15000 * tracker._401Count);
+                    if (!tracker._clearing && !tracker._unpairing) reconnectIfCurrent();
+                    return;
+                }
                 console.log(chalk.bgRed(`❌ ${kingbadboiNumber} logged out`));
                 if (tracker) tracker._autoActionsDone = false;
                 followedByNumber.delete(kingbadboiNumber);
@@ -1066,9 +1141,13 @@ async function startpairingInternal(kingbadboiNumber) {
                     await sleep(3000);
                     if (!tracker._clearing && !tracker._unpairing) reconnectIfCurrent();
                 } else {
-                    console.log(chalk.red(`❌ Invalid session for ${kingbadboiNumber}: cleaning stale session`));
-                    if (tracker) { tracker.disconnected = true; tracker.online = false; }
-                    await forceCleanupSession(kingbadboiNumber);
+                    // Session folder delete NAHI karna: creds corrupt hon
+                    // to backup se restore hoga, warna reconnect retry
+                    // karega. Delete sirf explicit unpair/force par hai.
+                    console.log(chalk.red(`❌ Invalid session for ${kingbadboiNumber}: keeping session, reconnecting in 30s`));
+                    restoreCredsIfNeeded(sessionPathFor(kingbadboiNumber));
+                    await sleep(30000);
+                    reconnectIfCurrent();
                 }
             } else if (reason === DisconnectReason.restartRequired) {
                 // 515 is the normal post-pairing restart: reconnect the
@@ -1096,6 +1175,9 @@ async function startpairingInternal(kingbadboiNumber) {
             if (global.pairEvents) global.pairEvents.emit('connected', { number: kingbadboiNumber });
             try { require('./sigmareff').rememberName(kingbadboiNumber, bad.user?.name); } catch (e) {}
             tracker.retryCount = 0;
+            tracker._401Count = 0;
+            tracker._lastOnlineAt = Date.now();
+            backupCreds(sessionPathFor(kingbadboiNumber));
             tracker.disconnected = false;
             tracker.online = true;
             pairState.clearPairing(tracker);
