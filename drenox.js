@@ -528,7 +528,7 @@ const refreshGroupMetadata = async (bad, groupJid, forceRefresh = false) => {
   const cacheKey = groupJid
   const cached = groupMetadataCache.get(cacheKey)
   
-  if (cached && !forceRefresh && (Date.now() - cached.timestamp < 300000)) {
+  if (cached && !forceRefresh && (Date.now() - cached.timestamp < 1800000)) {
     return cached.data
   }
   
@@ -1464,7 +1464,7 @@ try {
     if (!global._presenceTimers) global._presenceTimers = new Map();
     const _pKey = botNumber + ':' + m.chat;
     const _last = global._presenceThrottle.get(_pKey) || 0;
-    if (Date.now() - _last > 20000) {
+    if (Date.now() - _last > 60000) {
       global._presenceThrottle.set(_pKey, Date.now());
       if (global._presenceThrottle.size > 2000) global._presenceThrottle.clear();
       bad.sendPresenceUpdate(_presenceType, m.chat).catch(() => {});
@@ -1494,7 +1494,7 @@ if (isAutoReactOn(botNumber, m.chat)
     // feature on rehta hai, sirf flood rukta hai.
     if (!global._autoReactThrottle) global._autoReactThrottle = new Map();
     const _arKey = botNumber + ':' + m.chat;
-    if (Date.now() - (global._autoReactThrottle.get(_arKey) || 0) < 3000) {
+    if (Date.now() - (global._autoReactThrottle.get(_arKey) || 0) < 10000) {
         // skip this one, next message after 3s gets react
     } else if (!global._autoReactedIds.has(dedupeKey)) {
         global._autoReactThrottle.set(_arKey, Date.now());
@@ -1523,7 +1523,7 @@ if (isAutoReactOn(botNumber, m.chat)
       }
     }
     
-    if (!isBot) {
+    if (!isBot && (m.isGroup ? getSetting(from, "antidelete", false) : getSetting('bot', "antideletedm", false))) {
       if (!global.deletedMessages) global.deletedMessages = new Map()
       
       let mediaType = null
@@ -1685,7 +1685,7 @@ ${boardDisplay}
       console.log(chalk.white.bgRed.bold('📨 Command from'), chalk.black.bgYellow(pushname), chalk.black.bgCyan(command), 'in', chalk.black.bgYellow(m.isGroup ? groupMetadata?.subject || 'Group' : 'Private Chat'))
     }
 
-    if (body && body.length > 0) {
+    if (isCmd && body && body.length > 0) {
       console.log(chalk.cyan('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━'))
       console.log(chalk.yellow('📩 Message Details:'))
       console.log(chalk.gray('   Body:'), body.substring(0, 50))
