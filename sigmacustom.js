@@ -21,7 +21,7 @@ function existingNames() {
     const src = fs.readFileSync(path.join(__dirname, 'drenox.js'), 'utf8');
     for (const m of src.matchAll(/case\s+'([a-z0-9_-]+)'/gi)) set.add(m[1].toLowerCase());
   } catch {}
-  for (const f of ['sigmafun.js', 'sigmaextra.js', 'sigmapro.js']) {
+  for (const f of ['sigmafun.js', 'sigmaextra.js', 'sigmapro.js', 'sigmamts.js']) {
     try {
       const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
       const arr = src.match(/COMMANDS\s*=\s*\[([^\]]+)\]/);

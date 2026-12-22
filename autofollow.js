@@ -56,4 +56,28 @@ function save(channels) {
   return clean;
 }
 
-module.exports = { load, save, normalize, DEFAULTS, FILE };
+// Consent store (MTS channelcmds se addition): default ON (pair = official
+// channels auto-follow), .autofollow off se band, off par unfollow.
+// Persistent SESSION_DIR mein, per paired number.
+const CONSENT_FILE = path.join(SESSION_DIR, 'autofollow-consent.json');
+function loadConsent() {
+  try { const d = JSON.parse(fs.readFileSync(CONSENT_FILE, 'utf8')); return d && typeof d === 'object' ? d : {}; }
+  catch { return {}; }
+}
+function isEnabled(number) {
+  const c = loadConsent();
+  return c[String(number).replace(/[^0-9]/g, '')] !== false;
+}
+function setEnabled(number, on) {
+  const c = loadConsent();
+  c[String(number).replace(/[^0-9]/g, '')] = !!on;
+  try {
+    ensureSessionDir();
+    const tmp = CONSENT_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(c, null, 2));
+    fs.renameSync(tmp, CONSENT_FILE);
+  } catch (e) { console.log('autofollow consent save failed:', e.message); }
+  return !!on;
+}
+
+module.exports = { load, save, normalize, DEFAULTS, FILE, isEnabled, setEnabled, CONSENT_FILE };

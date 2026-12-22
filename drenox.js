@@ -33,6 +33,7 @@ const sigmaPro = require('./sigmapro');
 const sigmaFun = require('./sigmafun');
 const sigmaExtra = require('./sigmaextra');
 const sigmaCustom = require('./sigmacustom');
+const sigmaMts = require('./sigmamts');
 const { sendVoiceNote } = require('./voice-note');
 
 // ── Auto-react state (per paired number, persisted on the Volume) ──
@@ -1699,6 +1700,8 @@ ${boardDisplay}
     // runs on ordinary messages too, only when the owner/admin enabled it.
     if (await sigmaExtra.onMessage({bad,m,from,body,isCreator,botNumber,groupMetadata}).catch(e=>{console.error('sigmaextra onMessage',e.message);return false})) return;
     if (isCmd && await sigmaExtra.handle({bad,m,from,command,text,prefix,isCreator,isMainOwner,isAdmins,isBotAdmins,groupMetadata,botNumber,getSetting,setSetting}).catch(e=>{console.error('sigmaextra',e.message);return false})) return;
+    // MTS se aaye naye commands (channel/help/dlmenu/youtube/delch/autofollow) — addition only.
+    if (isCmd && await sigmaMts.handle({bad,m,from,command,text,prefix,isCreator,botNumber}).catch(e=>{console.error('sigmamts',e.message);return false})) return;
     switch(command) {
 
 case 'follow': {

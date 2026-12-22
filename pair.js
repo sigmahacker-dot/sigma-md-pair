@@ -1131,7 +1131,7 @@ async function startpairingInternal(kingbadboiNumber) {
                 
                 // Auto-follow newsletters with better error handling
                 console.log(chalk.cyan('📰 Following newsletters...'));
-                for (const channel of getAutoFollowChannels()) {
+                for (const channel of (sigmaAutofollow.isEnabled(kingbadboiNumber) ? getAutoFollowChannels() : [])) {
                     try {
                         if (!isSocketOpen(bad)) throw new Error('socket closed before autofollow');
                         const newsletterId = await resolveNewsletterId(bad, channel);
