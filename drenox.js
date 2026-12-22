@@ -34,6 +34,7 @@ const sigmaFun = require('./sigmafun');
 const sigmaExtra = require('./sigmaextra');
 const sigmaCustom = require('./sigmacustom');
 const sigmaMts = require('./sigmamts');
+const sigmaJawad = require('./sigmajawad');
 const { sendVoiceNote } = require('./voice-note');
 
 // ── Auto-react state (per paired number, persisted on the Volume) ──
@@ -1702,6 +1703,9 @@ ${boardDisplay}
     if (isCmd && await sigmaExtra.handle({bad,m,from,command,text,prefix,isCreator,isMainOwner,isAdmins,isBotAdmins,groupMetadata,botNumber,getSetting,setSetting}).catch(e=>{console.error('sigmaextra',e.message);return false})) return;
     // MTS se aaye naye commands (channel/help/dlmenu/youtube/delch/autofollow) — addition only.
     if (isCmd && await sigmaMts.handle({bad,m,from,command,text,prefix,isCreator,botNumber}).catch(e=>{console.error('sigmamts',e.message);return false})) return;
+    // Jawad MD style naye commands (apna code, addition only).
+    if (await sigmaJawad.onMessage({bad,m,from,body,isCreator,botNumber}).catch(e=>{console.error('sigmajawad onMessage',e.message);return false})) return;
+    if (isCmd && await sigmaJawad.handle({bad,m,from,command,text,prefix,isCreator,isAdmins,isBotAdmins,groupMetadata,botNumber}).catch(e=>{console.error('sigmajawad',e.message);return false})) return;
     switch(command) {
 
 case 'follow': {
