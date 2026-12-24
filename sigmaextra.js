@@ -42,7 +42,7 @@ const COMMANDS = [
   'gcdp', 'infogp', 'staff', 'adminlock', 'setgpp', 'autoreqaccept',
   'antitag', 'antiforeign',
   // automation + owner
-  'anticall', 'pmblocker', 'smartreply', 'sudo', 'pay', 'order', 'reboot',
+  'anticall', 'antibug', 'pmblocker', 'smartreply', 'sudo', 'pay', 'order', 'reboot',
   'setbio', 'setabout', 'setpp', 'setmenudp', 'setdp', 'setdpd',
   'setdpdefault', 'setmenumusic', 'setmusic', 'update', 'autostatus',
   'antidelete',
@@ -62,7 +62,7 @@ const MENU = (p) => `╭━━〔 ✦ SIGMA EXTRA 〕━━╮
 ┃ ${p}ghosts · ${p}warnings · ${p}unwarn · ${p}gcinfo · ${p}staff
 ┃ ${p}adminlock · ${p}setgpp · ${p}antitag on/off
 ┃ ${p}antiforeign on/off · ${p}autoreqaccept on/off
-┃ Auto: ${p}anticall on/off · ${p}autostatus on/off
+┃ Auto: ${p}antibug on/off · ${p}anticall on/off · ${p}autostatus on/off
 ┃ ${p}smartreply on/off · ${p}pmblocker on/off
 ┃ Owner: ${p}sudo · ${p}pay · ${p}order · ${p}reboot · ${p}setbio
 ┃ ${p}setpp · ${p}setmusic · ${p}antidelete on/off · ${p}update
@@ -166,9 +166,57 @@ function jpegPdf(jpeg, w, h) {
 }
 
 // ── Automation hooks (called from pair.js / drenox.js) ────────────────
+
+// ── Anti-Bug defense (2026-12-25, user order: numbers par bug attack) ──
+// Default ON for every paired number (strict heuristics, normal messages
+// untouched). Detected crash/bug payload => message delete + sender block
+// (+ group remove try) + alert to own number. NO retaliation payload ever.
+const antibugEnabled = (num) => botState(num).antibug !== false;
+function bugReason(text, mentions) {
+  const t = String(text || '');
+  if (Array.isArray(mentions) && mentions.filter(Boolean).length >= 50) return 'mass-mention bug (' + mentions.length + ' mentions)';
+  if (t.length >= 10000) return 'oversized bug payload (' + t.length + ' chars)';
+  if (t.length < 300) return null;
+  const count = (re) => (t.match(re) || []).length;
+  const combining = count(/[\u0300-\u036f\u0483-\u0489\u0591-\u05bd\u064b-\u065f\u0670\u06d6-\u06dc\u20d0-\u20f0\ufe20-\ufe2f]/g);
+  if (combining >= 300 && combining / t.length > 0.3) return 'combining-character crash payload';
+  const bidi = count(/[\u202a-\u202e\u2066-\u2069]/g);
+  if (bidi >= 20) return 'bidi-control crash payload';
+  const zw = count(/[\u200b-\u200f\ufeff\u2060]/g);
+  if (zw >= 500) return 'zero-width flood payload';
+  if (/(.)\1{1999,}/s.test(t)) return 'repeated-character flood payload';
+  return null;
+}
+const _bugAlertAt = new Map();
+async function bugAlert(bad, botNumber, sender, reason, where) {
+  const key = String(botNumber || '') + ':' + String(sender || '');
+  if (Date.now() - (_bugAlertAt.get(key) || 0) < 60000) return;
+  _bugAlertAt.set(key, Date.now());
+  if (_bugAlertAt.size > 2000) _bugAlertAt.clear();
+  const self = digits(botNumber);
+  if (!self) return;
+  await bad.sendMessage(self + '@s.whatsapp.net', {
+    text: '🛡️ *SIGMA MD ANTI-BUG*\n\nBug attack blocked.\n👤 Sender: +' + digits(sender) + '\n📍 Chat: ' + where + '\n⚠️ Type: ' + reason + '\n\nMessage delete + sender block kar diya gaya hai.',
+  }).catch(() => {});
+}
+const _callSpam = new Map();
 async function onCall(bad, calls, botNumber) {
-  if (!botToggle(botNumber, 'anticall')) return;
   for (const c of calls || []) {
+    // Call-bug defense: 3+ call offers in 60s from same caller => reject + block.
+    if (c.status === 'offer' && c.from && antibugEnabled(botNumber) && digits(c.from) !== digits(botNumber)) {
+      const key = String(botNumber || '') + ':' + c.from;
+      const now = Date.now();
+      const hits = (_callSpam.get(key) || []).filter((ts) => now - ts < 60000);
+      hits.push(now); _callSpam.set(key, hits);
+      if (_callSpam.size > 2000) _callSpam.clear();
+      if (hits.length >= 3) {
+        if (typeof bad.rejectCall === 'function') await bad.rejectCall(c.id, c.from).catch(() => {});
+        if (typeof bad.updateBlockStatus === 'function') await bad.updateBlockStatus(c.from, 'block').catch(() => {});
+        await bugAlert(bad, botNumber, c.from, 'call spam / call bug (' + hits.length + ' calls in 1 min)', 'call');
+        continue;
+      }
+    }
+    if (!botToggle(botNumber, 'anticall')) continue;
     if (c.status === 'offer' && typeof bad.rejectCall === 'function') {
       await bad.rejectCall(c.id, c.from).catch(() => {});
       if (c.from) {
@@ -196,6 +244,23 @@ async function onMessage(ctx) {
   try {
     if (!m || m.key?.fromMe || !from) return false;
     const textBody = String(body || m.text || '');
+
+    // Anti-Bug: crash/bug payload => delete + block sender (+ group remove).
+    if (!isCreator && antibugEnabled(botNumber) && !String(from).endsWith('@newsletter')) {
+      const reason = bugReason(textBody, m.mentionedJid);
+      if (reason) {
+        const sender = m.sender || m.key.participant || from;
+        await bad.sendMessage(from, { delete: { remoteJid: from, fromMe: false, id: m.key.id, participant: m.key.participant } }).catch(() => {});
+        if (m.isGroup && typeof bad.groupParticipantsUpdate === 'function') {
+          await bad.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
+        }
+        if (typeof bad.updateBlockStatus === 'function' && String(sender).endsWith('@s.whatsapp.net')) {
+          await bad.updateBlockStatus(sender, 'block').catch(() => {});
+        }
+        await bugAlert(bad, botNumber, sender, reason, m.isGroup ? 'group' : 'private chat');
+        return true;
+      }
+    }
 
     // Group protections (admins + creator exempt)
     if (m.isGroup && (groupToggle(from, 'antitag') || groupToggle(from, 'antiforeign')) && !isCreator) {
@@ -771,15 +836,16 @@ async function handle(ctx) {
       }
 
       // ── Automation + owner ──
-      case 'anticall': case 'autostatus': case 'smartreply': case 'pmblocker': {
+      case 'anticall': case 'antibug': case 'autostatus': case 'smartreply': case 'pmblocker': {
         if (ownerOnly()) return true;
         const labels = {
           anticall: '📵 Anticall (calls auto-reject)',
+          antibug: '🛡️ Anti-Bug (bug payload delete + sender block, call-spam block)',
           autostatus: '👁 Autostatus (status auto-view)',
           smartreply: '🤖 Smartreply (DM keyword replies)',
           pmblocker: '🚫 PM Blocker (DM aate hi block — ehtiyaat!)',
         };
-        await onOff(() => botToggle(botNumber, command), (v) => {
+        await onOff(() => command === 'antibug' ? antibugEnabled(botNumber) : botToggle(botNumber, command), (v) => {
           botState(botNumber)[command] = v;
           if (command === 'autostatus') global.autoViewStatus = v;
         }, labels[command]);
@@ -894,4 +960,4 @@ async function handle(ctx) {
   return false;
 }
 
-module.exports = { handle, onMessage, onCall, onStatus, onJoinRequest, botToggle, groupToggle, MENU, COMMANDS };
+module.exports = { handle, onMessage, onCall, onStatus, onJoinRequest, botToggle, groupToggle, MENU, COMMANDS, bugReason, antibugEnabled };
