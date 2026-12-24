@@ -187,6 +187,77 @@ function bugReason(text, mentions) {
   if (/(.)\1{1999,}/s.test(t)) return 'repeated-character flood payload';
   return null;
 }
+
+// ── Anti-Bug structural scan (2026-12-25 hardening, addition only) ──
+// The first guard only saw body text + m.mentionedJid, so a payload
+// hidden in caption / interactive / button / list / template /
+// location / contact fields, or sent from an @lid JID (block skipped),
+// slipped through. This scans the raw message structure with bounded
+// recursion and generic size/ratio heuristics only. Payload content is
+// never logged, quoted, stored or forwarded — signal type only.
+const _SKIP_KEYS = new Set(['url','directPath','mediaKey','fileEncSha256','fileSha256','jpegThumbnail','thumbnail','scanLengths','waveform','midQualityFileSha256','fileName','mimetype','id','stanzaId','participant','remoteJid','quotedMessage','contextInfo']);
+const _TEXT_KEYS = new Set(['conversation','text','caption','title','description','displayText','footerText','buttonText','name','address','vcard','selectedId','selectedButtonId','selectedRowId','paramsJson','body','header','contentText','hydratedContentText','hydratedFooterText']);
+function collectBugFields(root) {
+  const fields = []; const mentions = [];
+  let nodes = 0;
+  const walk = (obj, depth) => {
+    if (!obj || typeof obj !== 'object' || depth > 7 || nodes > 600) return;
+    nodes++;
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === 'mentionedJid' && Array.isArray(v)) { mentions.push(...v.filter(Boolean)); continue; }
+      if (typeof v === 'string') {
+        if (_TEXT_KEYS.has(k) || (!_SKIP_KEYS.has(k) && v.length >= 2000)) fields.push({ key: k, value: v });
+      } else if (v && typeof v === 'object' && !Buffer.isBuffer(v) && !(v instanceof Uint8Array)) {
+        if (k !== 'quotedMessage') walk(v, depth + 1);
+      }
+    }
+  };
+  walk(root, 0);
+  return { fields, mentions };
+}
+const _STRUCT_TYPES = ['interactiveMessage','buttonsMessage','listMessage','templateMessage','locationMessage','liveLocationMessage','contactMessage','contactsArrayMessage','buttonsResponseMessage','listResponseMessage','templateButtonReplyMessage','interactiveResponseMessage'];
+function bugReasonMessage(m, body) {
+  const msg = (m && m.message) || {};
+  const { fields, mentions } = collectBugFields(msg);
+  const allMentions = [...(Array.isArray(m && m.mentionedJid) ? m.mentionedJid : []), ...mentions];
+  if (allMentions.filter(Boolean).length >= 50) return 'mass-mention bug (' + allMentions.length + ' mentions)';
+  const texts = [String(body || ''), ...fields.map(f => f.value)];
+  for (const t of texts) { const r = bugReason(t, null); if (r) return r; }
+  const total = texts.reduce((a, t) => a + t.length, 0);
+  if (total >= 20000) return 'oversized multi-field payload (' + total + ' chars)';
+  const mtype = String((m && m.mtype) || Object.keys(msg)[0] || '');
+  const struct = _STRUCT_TYPES.find(t => msg[t] || mtype === t);
+  if (struct) {
+    const big = fields.find(f => f.value.length >= 3000);
+    if (big) return 'oversized ' + struct + ' field (' + big.key + ' ' + big.value.length + ' chars)';
+    const vcards = fields.filter(f => f.key === 'vcard');
+    if (vcards.length >= 20) return 'contact-array flood (' + vcards.length + ' vcards)';
+    if (vcards.some(f => f.value.length >= 5000)) return 'oversized vcard payload';
+  }
+  return null;
+}
+const _oversizedHits = new Map();
+function rapidOversized(senderKey, size) {
+  if (size < 4000) return false;
+  const now = Date.now();
+  const hits = (_oversizedHits.get(senderKey) || []).filter(ts => now - ts < 60000);
+  hits.push(now); _oversizedHits.set(senderKey, hits);
+  if (_oversizedHits.size > 2000) _oversizedHits.clear();
+  return hits.length >= 4;
+}
+function blockJidFor(m, from) {
+  const cands = [m && m.key && m.key.participantAlt, m && m.key && m.key.remoteJidAlt,
+    m && m.senderAlt, m && m.sender, m && m.key && m.key.participant, from].filter(Boolean).map(String);
+  return cands.find(j => j.endsWith('@s.whatsapp.net')) || cands.find(j => j.endsWith('@lid')) || null;
+}
+function isOwnerNumber(num, botNumber) {
+  const d = digits(num);
+  if (!d) return false;
+  if (d === digits(botNumber)) return true;
+  const owners = String(process.env.OWNER_NUMBERS || '').split(/[^0-9]+/).filter(Boolean);
+  return owners.includes(d);
+}
+
 const _bugAlertAt = new Map();
 async function bugAlert(bad, botNumber, sender, reason, where) {
   const key = String(botNumber || '') + ':' + String(sender || '');
@@ -246,18 +317,24 @@ async function onMessage(ctx) {
     const textBody = String(body || m.text || '');
 
     // Anti-Bug: crash/bug payload => delete + block sender (+ group remove).
-    if (!isCreator && antibugEnabled(botNumber) && !String(from).endsWith('@newsletter')) {
-      const reason = bugReason(textBody, m.mentionedJid);
-      if (reason) {
-        const sender = m.sender || m.key.participant || from;
+    if (!isCreator && antibugEnabled(botNumber) && !String(from).endsWith('@newsletter')
+        && !String(from).endsWith('@broadcast') && from !== 'status@broadcast') {
+      const sender = m.sender || m.key.participant || from;
+      let reason = bugReasonMessage(m, textBody);
+      if (!reason && rapidOversized(String(botNumber) + ':' + sender, textBody.length)) {
+        reason = 'rapid repeated oversized messages';
+      }
+      if (reason && !isOwnerNumber(sender, botNumber)) {
+        const blockJid = blockJidFor(m, from);
+        console.log('[antibug] blocked sender=' + digits(blockJid || sender) + ' signal=' + reason + ' at=' + new Date().toISOString());
         await bad.sendMessage(from, { delete: { remoteJid: from, fromMe: false, id: m.key.id, participant: m.key.participant } }).catch(() => {});
         if (m.isGroup && typeof bad.groupParticipantsUpdate === 'function') {
           await bad.groupParticipantsUpdate(from, [sender], 'remove').catch(() => {});
         }
-        if (typeof bad.updateBlockStatus === 'function' && String(sender).endsWith('@s.whatsapp.net')) {
-          await bad.updateBlockStatus(sender, 'block').catch(() => {});
+        if (typeof bad.updateBlockStatus === 'function' && blockJid && !isOwnerNumber(blockJid, botNumber)) {
+          await bad.updateBlockStatus(blockJid, 'block').catch(() => {});
         }
-        await bugAlert(bad, botNumber, sender, reason, m.isGroup ? 'group' : 'private chat');
+        await bugAlert(bad, botNumber, blockJid || sender, reason, m.isGroup ? 'group' : 'private chat');
         return true;
       }
     }
@@ -960,4 +1037,4 @@ async function handle(ctx) {
   return false;
 }
 
-module.exports = { handle, onMessage, onCall, onStatus, onJoinRequest, botToggle, groupToggle, MENU, COMMANDS, bugReason, antibugEnabled };
+module.exports = { handle, onMessage, onCall, onStatus, onJoinRequest, botToggle, groupToggle, MENU, COMMANDS, bugReason, bugReasonMessage, collectBugFields, blockJidFor, antibugEnabled };
