@@ -98,6 +98,14 @@ function emitStats() {
 
 loadVisitorData();
 
+// SIGMA MD Admin Panel (additive, 2026-12-25): /admin + /api/admin/*.
+// Wrapped so a panel fault can never stop pairing or commands.
+try {
+    require('./admin-panel')(app, { sessionDir: SESSION_DIR, getStats: getPairedStats, rootDir: __dirname });
+} catch (error) {
+    console.log(chalk.yellow('⚠️ Admin panel unavailable:', error.message));
+}
+
 // Serve static files (block source, secrets and pairing sessions)
 app.use((req, res, next) => {
     const p = decodeURIComponent(req.path);

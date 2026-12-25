@@ -304,5 +304,16 @@ document.getElementById('copyBtn').onclick=async()=>{
 };
 document.getElementById('yr').textContent=new Date().getFullYear();
 </script>
+<script>
+// Admin panel announcement banner (set from /admin Bot Settings)
+fetch('/api/announcement').then(r=>r.json()).then(d=>{
+  if(!d||!d.announcement)return;
+  const bar=document.createElement('div');
+  bar.textContent=d.announcement;
+  bar.style.cssText='position:fixed;top:0;left:0;right:0;z-index:9999;background:linear-gradient(90deg,#c40f31,#e11d3f);color:#fff;font:600 13.5px system-ui,sans-serif;text-align:center;padding:10px 16px;box-shadow:0 6px 24px rgba(225,29,63,.4)';
+  document.body.appendChild(bar);
+  document.body.style.paddingTop='42px';
+}).catch(()=>{});
+</script>
 </body>
 </html>
