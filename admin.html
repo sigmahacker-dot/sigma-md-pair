@@ -97,17 +97,41 @@ pre.doc{white-space:pre-wrap;word-break:break-word;background:#0e0609;border:1px
 .loginbox p.sub{text-align:center;color:var(--muted);font-size:13.5px;line-height:1.55;margin-bottom:8px}
 .loginbox .btn{width:100%;padding:13px;margin-top:18px;font-size:15px}
 .hidden{display:none!important}
+.closebtn{display:none;margin-left:auto;background:#221016;border:1px solid var(--line);color:#fff;border-radius:10px;width:38px;height:38px;font-size:16px;flex:0 0 auto}
+html,body{overflow-x:hidden}
+img,svg{max-width:100%}
 @media(max-width:860px){
-  .sidebar{position:fixed;left:0;top:0;transform:translateX(-105%);transition:transform .22s ease-out;width:280px;flex-basis:280px}
+  .sidebar{position:fixed;left:0;top:0;transform:translateX(-105%);transition:transform .22s ease-out;width:min(84vw,300px);flex-basis:auto;height:100dvh}
   .sidebar.open{transform:none;box-shadow:30px 0 80px rgba(0,0,0,.6)}
+  .closebtn{display:block}
   .scrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.6);opacity:0;pointer-events:none;transition:opacity .22s ease-out;z-index:39}
   .scrim.open{opacity:1;pointer-events:auto}
   .burger{display:block}
-  .main{padding:18px 16px 50px}
-  .topbar h2{font-size:21px}
-  .card .value{font-size:30px}
-  table{font-size:13px}
+  .main{padding:16px 14px 50px;max-width:100%}
+  .topbar{flex-wrap:wrap;gap:10px}
+  .topbar h2{font-size:20px}
+  .topbar p{font-size:12.5px}
+  .livepill{margin-left:0;order:3;padding:6px 12px;font-size:11px}
+  .grid{grid-template-columns:1fr 1fr;gap:12px}
+  .card{padding:16px}
+  .card .value{font-size:27px}
+  .panel{padding:17px 15px;border-radius:14px}
+  table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch;font-size:13px}
+  th,td{white-space:nowrap}
   .hide-m{display:none}
+  .setrow{gap:12px}
+  .btn{padding:11px 16px}
+  .bar-row{grid-template-columns:88px 1fr 36px;gap:9px;font-size:12.5px}
+  .loginbox{padding:28px 20px}
+}
+@media(max-width:430px){
+  .grid{grid-template-columns:1fr}
+  .card .value{font-size:30px}
+  .row .btn,.row a.btn{flex:1 1 100%;text-align:center}
+  .navitem{font-size:15px;padding:12px 10px}
+  .brand h1{font-size:17px}
+  .topbar h2{font-size:19px}
+  .chip{font-size:12.5px;padding:6px 11px}
 }
 </style>
 </head>
@@ -143,6 +167,7 @@ pre.doc{white-space:pre-wrap;word-break:break-word;background:#0e0609;border:1px
     <div class="brand">
       <svg class="crown" width="32" height="24" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 16h20M3 15L1.5 5l6 4L12 2l4.5 7 6-4L21 15z" stroke-linejoin="round"/></svg>
       <h1>SIGMA <span>MENU</span><small>MD BOT CONTROL</small></h1>
+      <button class="closebtn" id="closeDrawer" aria-label="Close menu">✕</button>
     </div>
     <nav id="nav"></nav>
   </aside>
@@ -349,6 +374,7 @@ function go(id){
 function closeDrawer(){$('#sidebar').classList.remove('open');$('#scrim').classList.remove('open');}
 $('#burger').onclick=()=>{$('#sidebar').classList.add('open');$('#scrim').classList.add('open');};
 $('#scrim').onclick=closeDrawer;
+$('#closeDrawer').onclick=closeDrawer;
 
 async function refreshAll(){
   const [o,c,s]=await Promise.all([api('/api/admin/overview'),api('/api/admin/commands'),api('/api/admin/settings')]);
