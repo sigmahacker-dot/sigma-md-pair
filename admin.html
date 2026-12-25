@@ -9,49 +9,48 @@
 *{margin:0;padding:0;box-sizing:border-box}
 :root{--bg:#0a0507;--panel:#140a0e;--panel2:#1c0d13;--red:#e11d3f;--red2:#ff2e4d;--text:#f5eef0;--muted:#a68b92;--line:rgba(225,29,63,.22)}
 html,body{background:var(--bg);color:var(--text);font-family:'Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif;min-height:100%}
-body{background:radial-gradient(900px 500px at 85% -10%,rgba(225,29,63,.16),transparent 60%),radial-gradient(700px 500px at -10% 110%,rgba(225,29,63,.10),transparent 60%),var(--bg)}
+
 a{color:var(--red2);text-decoration:none}
 button{font-family:inherit;cursor:pointer}
 input,textarea,select{font-family:inherit}
 /* ---------- layout ---------- */
 .wrap{display:flex;min-height:100vh}
-.sidebar{width:272px;flex:0 0 272px;background:linear-gradient(180deg,#160a0f,#0d0508);border-right:1px solid var(--line);padding:18px 14px 28px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--red) transparent;z-index:40}
+.sidebar{width:272px;flex:0 0 272px;background:#10070b;border-right:1px solid var(--line);padding:18px 14px 28px;position:sticky;top:0;height:100vh;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--red) transparent;z-index:40}
 .sidebar::-webkit-scrollbar{width:5px}.sidebar::-webkit-scrollbar-thumb{background:var(--red);border-radius:4px}
 .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 18px;border-bottom:1px solid var(--line);margin-bottom:14px}
 .brand .crown{color:var(--red2);flex:0 0 auto}
 .brand h1{font-size:19px;letter-spacing:1.5px;font-weight:800;white-space:nowrap}
 .brand h1 span{color:var(--red2)}
-.brand small{display:block;font-size:10px;letter-spacing:3px;color:var(--muted);font-weight:600}
+.brand small{display:block;font-size:11.5px;color:var(--muted);font-weight:600}
 .navitem{display:flex;align-items:center;gap:13px;width:100%;text-align:left;background:none;border:none;color:#e8dde0;font-size:15.5px;font-weight:600;padding:12px 12px;border-radius:10px;transition:background .18s ease-out,color .18s ease-out,transform .18s ease-out;margin:2px 0}
 .navitem svg{color:var(--red2);flex:0 0 auto}
 .navitem:hover{background:rgba(225,29,63,.12);transform:translateX(2px)}
-.navitem.active{background:linear-gradient(90deg,#c40f31,#e11d3f 55%,#8f0a24);color:#fff;box-shadow:0 6px 22px rgba(225,29,63,.35)}
+.navitem.active{background:#c40f31;color:#fff}
 .navitem.active svg{color:#fff}
 .navitem .badge{margin-left:auto;background:#241016;border:1px solid var(--line);color:#fff;font-size:12px;font-weight:700;border-radius:6px;padding:1px 8px}
 .navitem.active .badge{background:rgba(0,0,0,.35)}
-.navhead{color:var(--red2);font-size:11.5px;font-weight:800;letter-spacing:2.5px;margin:22px 12px 8px}
+.navhead{color:var(--muted);font-size:13px;font-weight:700;margin:22px 12px 6px}
 .main{flex:1;min-width:0;padding:26px 28px 60px;max-width:1180px;margin:0 auto;width:100%}
 .topbar{display:flex;align-items:center;gap:14px;margin-bottom:22px}
 .topbar h2{font-size:25px;font-weight:800;letter-spacing:.4px}
 .topbar p{color:var(--muted);font-size:13.5px;margin-top:2px}
-.livepill{margin-left:auto;display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:7px 14px;font-size:12px;font-weight:800;letter-spacing:1.5px;white-space:nowrap}
-.dot{width:9px;height:9px;border-radius:50%;background:#22c55e;box-shadow:0 0 10px #22c55e;animation:pulse 1.6s infinite}
-@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.livepill{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;font-weight:600;white-space:nowrap}
+.dot{width:8px;height:8px;border-radius:50%;background:#22c55e;flex:0 0 auto}
 .burger{display:none;background:var(--panel);border:1px solid var(--line);color:#fff;border-radius:10px;width:42px;height:42px;font-size:19px;flex:0 0 auto}
 .scrim{display:none}
 /* ---------- cards ---------- */
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:16px;margin-bottom:18px}
-.card{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:20px;transition:transform .18s ease-out,box-shadow .18s ease-out}
-.card:hover{transform:translateY(-3px);box-shadow:0 14px 34px rgba(225,29,63,.18)}
-.card .label{color:var(--muted);font-size:11.5px;font-weight:800;letter-spacing:2px;text-transform:uppercase}
+.card{background:var(--panel);border-radius:14px;padding:20px;transition:background .15s ease-out}
+
+.card .label{color:var(--muted);font-size:13px;font-weight:600}
 .card .value{font-size:36px;font-weight:800;margin-top:8px;line-height:1}
 .card .sub{color:var(--muted);font-size:13px;margin-top:8px}
-.panel{background:linear-gradient(160deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:22px;margin-bottom:18px}
+.panel{background:var(--panel);border-radius:14px;padding:22px;margin-bottom:18px}
 .panel h3{font-size:17px;font-weight:800;margin-bottom:6px}
 .panel .hint{color:var(--muted);font-size:13.5px;line-height:1.55;margin-bottom:14px}
 .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.btn{background:linear-gradient(90deg,#c40f31,#e11d3f);color:#fff;border:none;border-radius:10px;padding:11px 20px;font-size:14px;font-weight:700;transition:transform .15s ease-out,box-shadow .15s ease-out}
-.btn:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(225,29,63,.4)}
+.btn{background:#c40f31;color:#fff;border:none;border-radius:10px;padding:11px 20px;font-size:14px;font-weight:700;transition:background .15s ease-out}
+.btn:hover{background:#e11d3f}
 .btn:active{transform:translateY(0)}
 .btn.ghost{background:#221016;border:1px solid var(--line);color:#f0e2e6}
 .btn.danger{background:#3a0a14;border:1px solid rgba(255,46,77,.5);color:#ff8296}
@@ -60,11 +59,11 @@ input,textarea,select{font-family:inherit}
 .field{width:100%;background:#0e0609;border:1px solid var(--line);border-radius:10px;color:#fff;padding:12px 14px;font-size:14.5px;outline:none;transition:border-color .15s ease-out}
 .field:focus{border-color:var(--red2)}
 textarea.field{min-height:84px;resize:vertical}
-label.flabel{display:block;font-size:12px;font-weight:800;letter-spacing:1.6px;color:var(--muted);text-transform:uppercase;margin:14px 0 7px}
+label.flabel{display:block;font-size:13.5px;font-weight:600;color:var(--muted);margin:14px 0 7px}
 table{width:100%;border-collapse:collapse;font-size:14px}
-th{text-align:left;color:var(--muted);font-size:11.5px;letter-spacing:1.8px;text-transform:uppercase;padding:10px 8px;border-bottom:1px solid var(--line)}
+th{text-align:left;color:var(--muted);font-size:13px;font-weight:600;padding:10px 8px;border-bottom:1px solid var(--line)}
 td{padding:12px 8px;border-bottom:1px solid rgba(225,29,63,.1);vertical-align:middle}
-.tag{display:inline-block;font-size:11px;font-weight:800;letter-spacing:1px;padding:3px 10px;border-radius:999px}
+.tag{display:inline-block;font-size:12px;font-weight:700;padding:3px 10px;border-radius:999px}
 .tag.on{background:rgba(34,197,94,.14);color:#4ade80;border:1px solid rgba(34,197,94,.4)}
 .tag.off{background:rgba(255,46,77,.12);color:#ff8296;border:1px solid rgba(255,46,77,.4)}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
@@ -73,7 +72,7 @@ td{padding:12px 8px;border-bottom:1px solid rgba(225,29,63,.1);vertical-align:mi
 .switch input{opacity:0;width:0;height:0}
 .slider{position:absolute;inset:0;background:#2a1219;border:1px solid var(--line);border-radius:999px;transition:background .18s ease-out;cursor:pointer}
 .slider:before{content:"";position:absolute;width:20px;height:20px;border-radius:50%;background:#cbb9be;top:3px;left:4px;transition:transform .18s ease-out,background .18s ease-out}
-.switch input:checked + .slider{background:linear-gradient(90deg,#c40f31,#e11d3f)}
+.switch input:checked + .slider{background:#c40f31}
 .switch input:checked + .slider:before{transform:translateX(23px);background:#fff}
 .setrow{display:flex;align-items:center;gap:16px;padding:14px 0;border-bottom:1px solid rgba(225,29,63,.1)}
 .setrow:last-child{border-bottom:none}
@@ -83,7 +82,7 @@ td{padding:12px 8px;border-bottom:1px solid rgba(225,29,63,.1);vertical-align:mi
 pre.doc{white-space:pre-wrap;word-break:break-word;background:#0e0609;border:1px solid var(--line);border-radius:12px;padding:16px;font-size:13px;line-height:1.6;max-height:480px;overflow:auto;color:#e8dde0}
 .bar-row{display:grid;grid-template-columns:110px 1fr 44px;gap:12px;align-items:center;margin:10px 0;font-size:13.5px}
 .bar{height:12px;background:#221016;border-radius:999px;overflow:hidden}
-.bar i{display:block;height:100%;background:linear-gradient(90deg,#c40f31,#ff2e4d);border-radius:999px;transition:width .5s ease-out}
+.bar i{display:block;height:100%;background:#e11d3f;border-radius:999px;transition:width .5s ease-out}
 .msg{border-radius:10px;padding:12px 15px;font-size:14px;margin:12px 0;display:none;line-height:1.5}
 .msg.ok{display:block;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.45);color:#86efac}
 .msg.err{display:block;background:rgba(255,46,77,.12);border:1px solid rgba(255,46,77,.5);color:#ffa4b3}
@@ -92,7 +91,7 @@ pre.doc{white-space:pre-wrap;word-break:break-word;background:#0e0609;border:1px
 @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 /* ---------- login ---------- */
 .loginwrap{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-.loginbox{width:100%;max-width:400px;background:linear-gradient(165deg,#1e0d14,#10060a);border:1px solid var(--line);border-radius:20px;padding:34px 30px;box-shadow:0 30px 80px rgba(225,29,63,.22)}
+.loginbox{width:100%;max-width:400px;background:#140a0e;border:1px solid var(--line);border-radius:20px;padding:34px 30px;}
 .loginbox .brand{justify-content:center;border:none;margin:0;padding-bottom:6px}
 .loginbox p.sub{text-align:center;color:var(--muted);font-size:13.5px;line-height:1.55;margin-bottom:8px}
 .loginbox .btn{width:100%;padding:13px;margin-top:18px;font-size:15px}
@@ -142,9 +141,9 @@ img,svg{max-width:100%}
   <div class="loginbox">
     <div class="brand">
       <svg class="crown" width="34" height="26" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 16h20M3 15L1.5 5l6 4L12 2l4.5 7 6-4L21 15z" stroke-linejoin="round"/></svg>
-      <h1>SIGMA <span>MD</span><small>ADMIN PANEL</small></h1>
+      <h1>SIGMA <span>MD</span><small>Admin panel</small></h1>
     </div>
-    <p class="sub" id="loginSub">Owner login. Paired sessions, settings, security and bot health — one place.</p>
+    <p class="sub" id="loginSub">Owner login.</p>
     <div id="setupFields" class="hidden">
       <label class="flabel">One-time setup code</label>
       <input class="field" id="setupCode" placeholder="SIGMA-XXXXXXXX" autocomplete="off">
@@ -166,7 +165,7 @@ img,svg{max-width:100%}
   <aside class="sidebar" id="sidebar">
     <div class="brand">
       <svg class="crown" width="32" height="24" viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M2 16h20M3 15L1.5 5l6 4L12 2l4.5 7 6-4L21 15z" stroke-linejoin="round"/></svg>
-      <h1>SIGMA <span>MENU</span><small>MD BOT CONTROL</small></h1>
+      <h1>SIGMA <span>MENU</span><small>MD bot control</small></h1>
       <button class="closebtn" id="closeDrawer" aria-label="Close menu">✕</button>
     </div>
     <nav id="nav"></nav>
@@ -175,7 +174,7 @@ img,svg{max-width:100%}
     <div class="topbar">
       <button class="burger" id="burger" aria-label="Menu">☰</button>
       <div><h2 id="pageTitle">Home</h2><p id="pageSub">SIGMA MD bot overview</p></div>
-      <div class="livepill"><span class="dot"></span><span id="liveText">SERVER LIVE</span></div>
+      <div class="livepill"><span class="dot"></span><span id="liveText">Server live</span></div>
     </div>
     <div id="sections"></div>
   </main>
@@ -209,13 +208,13 @@ const NAV=[
  {id:'deploy',label:'Deploy Bot',icon:'rocket',sub:'Server status, restart and pair page'},
  {id:'bots',label:'My Bots',icon:'bot',sub:'Every paired WhatsApp number',badge:()=>overview?overview.paired:''},
  {id:'settings',label:'Bot Settings',icon:'sliders',sub:'Announcement and maintenance mode'},
- {head:'INTELLIGENCE'},
+ {head:'Intelligence'},
  {id:'brain',label:'AI Bot Brain',icon:'brain',sub:'Command engine and AI features'},
  {id:'automation',label:'Automation Studio',icon:'flow',sub:'Auto systems running inside the bot'},
  {id:'plugins',label:'Plugin Marketplace',icon:'puzzle',sub:'Installed command plugins'},
  {id:'lab',label:'Bot Lab',icon:'flask',sub:'Live endpoint tests'},
  {id:'knowledge',label:'Knowledge Base',icon:'book',sub:'Bot documentation and roadmap'},
- {head:'OPERATIONS'},
+ {head:'Operations'},
  {id:'backup',label:'Backup & Restore',icon:'backup',sub:'Export and restore panel settings'},
  {id:'analytics',label:'Analytics',icon:'chart',sub:'Sessions and server numbers'},
  {id:'security',label:'Security Center',icon:'shield',sub:'Anti-bug, login protection, password'},
@@ -235,87 +234,78 @@ const fmtDate=iso=>iso?new Date(iso).toLocaleString('en-GB',{day:'2-digit',month
 
 /* ---------- sections ---------- */
 function secHome(){const o=overview||{};return `
- <div class="grid">
-  <div class="card"><div class="label">Paired Numbers</div><div class="value">${o.paired??'—'}</div><div class="sub">Registered WhatsApp sessions</div></div>
-  <div class="card"><div class="label">Online Now</div><div class="value">${o.online??'—'}</div><div class="sub">Sockets connected right now</div></div>
-  <div class="card"><div class="label">Total Sessions</div><div class="value">${o.totalSessions??'—'}</div><div class="sub">Session folders on the volume</div></div>
-  <div class="card"><div class="label">Uptime</div><div class="value" style="font-size:28px;padding-top:6px">${o.uptimeSec!=null?fmtUptime(o.uptimeSec):'—'}</div><div class="sub">Memory ${o.memoryMB??'—'} MB · Node ${esc(o.node||'')}</div></div>
+ <div class="panel"><h3>Bot status</h3>
+  <div class="setrow"><div class="grow"><b>${o.online??'—'} online</b><p>${o.paired??'—'} paired numbers, ${o.totalSessions??'—'} session folders</p></div>
+  <button class="btn ghost small" onclick="refreshAll()">Refresh</button></div>
+  <div class="setrow"><div class="grow"><b>Uptime ${o.uptimeSec!=null?fmtUptime(o.uptimeSec):'—'}</b><p>Memory ${o.memoryMB??'—'} MB, Node ${esc(o.node||'')}</p></div></div>
+  <div class="setrow"><div class="grow"><b>Anti-bug defense on</b><p>Default for every paired number. Per number: .antibug on/off</p></div></div>
+  <div class="setrow"><div class="grow"><b>Sessions ${o.sessionPersistent?'persistent':'not persistent'}</b><p>${o.sessionPersistent?'Saved on the volume, survive restarts and deploys.':'SESSION_DIR is not set, sessions may not survive a restart.'}</p></div>${o.sessionPersistent?'':'<span class="tag off">Check</span>'}</div>
+  ${settings.maintenance?'<div class="setrow"><div class="grow"><b>Maintenance notice is showing</b><p>Turn it off in Bot Settings when pairing is open again.</p></div><span class="tag off">On</span></div>':''}
  </div>
- <div class="panel"><h3>Quick actions</h3><p class="hint">Pair a new number, open the public pair page, or refresh the live numbers.</p>
-  <div class="row"><a class="btn" href="/pair" target="_blank" rel="noopener">Open Pair Page</a>
-  <button class="btn ghost" onclick="refreshAll()">Refresh Stats</button>
-  <button class="btn ghost" onclick="go('bots')">View My Bots</button>
-  <button class="btn ghost" onclick="go('security')">Security Center</button></div>
-  <div class="msg" id="homeMsg"></div></div>
- <div class="panel"><h3>Protection status</h3>
-  <div class="setrow"><div class="grow"><b>Anti-Bug Defense</b><p>Default ON for every paired number. Bug payloads are deleted, sender blocked, owner alerted. Per number: .antibug on/off</p></div><span class="tag on">ACTIVE</span></div>
-  <div class="setrow"><div class="grow"><b>Session Persistence</b><p>${o.sessionPersistent?'Sessions live on the Railway volume and survive restarts and deploys.':'SESSION_DIR is not set — sessions may not survive a restart.'}</p></div><span class="tag ${o.sessionPersistent?'on':'off'}">${o.sessionPersistent?'PERSISTENT':'CHECK'}</span></div>
-  <div class="setrow"><div class="grow"><b>Maintenance Mode</b><p>${settings.maintenance?'Pair page is showing the maintenance notice.':'Pair page is open for pairing.'}</p></div><span class="tag ${settings.maintenance?'off':'on'}">${settings.maintenance?'ON':'OFF'}</span></div>
- </div>`;}
+ <div class="panel"><h3>Quick actions</h3>
+  <div class="row"><a class="btn" href="/pair" target="_blank" rel="noopener">Open pair page</a>
+  <button class="btn ghost" onclick="go('bots')">My bots</button>
+  <button class="btn ghost" onclick="go('security')">Security center</button></div></div>`;}
 
 function secDeploy(){const o=overview||{};return `
- <div class="panel"><h3>Deployment</h3><p class="hint">SIGMA MD runs on Railway from the sigmahacker-dot/sigma-md-pair repository. New code goes live by pushing a commit and deploying the latest commit in Railway. Paired sessions stay on the volume, so deploys do not log numbers out.</p>
+ <div class="panel"><h3>Deployment</h3><p class="hint">Push a commit, then deploy the latest commit in Railway. Sessions stay on the volume, so deploys do not log numbers out.</p>
   <table><tr><th>Item</th><th>Value</th></tr>
   <tr><td>Service</td><td>SIGMA MD — MAIN (Railway)</td></tr>
   <tr><td>Pair page</td><td><a href="/pair" target="_blank" rel="noopener">/pair</a></td></tr>
   <tr><td>Health endpoint</td><td><a href="/health" target="_blank" rel="noopener">/health</a></td></tr>
   <tr><td>Uptime</td><td>${o.uptimeSec!=null?fmtUptime(o.uptimeSec):'—'}</td></tr>
   <tr><td>Online / Paired</td><td>${o.online??'—'} / ${o.paired??'—'}</td></tr></table></div>
- <div class="panel"><h3>Restart bot</h3><p class="hint">Restarts the server process. Railway brings it back automatically, usually under a minute. Paired numbers reconnect from saved sessions — nobody has to pair again. Use it only when the bot feels stuck.</p>
+ <div class="panel"><h3>Restart bot</h3><p class="hint">Paired numbers reconnect from saved sessions. Use only when the bot feels stuck.</p>
   <button class="btn danger" onclick="restartBot(this)">Restart Server</button>
   <div class="msg" id="deployMsg"></div></div>`;}
 
 function secBots(){const list=(overview&&overview.sessions)||[];return `
  <div class="panel"><h3>Paired numbers (${list.filter(s=>s.registered).length} registered)</h3>
- <p class="hint">Numbers are masked here on purpose. Removing a session logs that number out of the bot permanently — it will need a fresh pairing code to come back. Only remove numbers you recognise as dead or unwanted.</p>
+ <p class="hint">Removing a session logs that number out permanently. It will need a fresh pairing code to come back.</p>
  <div style="overflow-x:auto"><table><tr><th>Number</th><th>Status</th><th class="hide-m">Last activity</th><th></th></tr>
- ${list.length?list.map(s=>`<tr><td><b>${esc(s.masked)}</b></td><td><span class="tag ${s.registered?'on':'off'}">${s.registered?'REGISTERED':'INCOMPLETE'}</span></td><td class="hide-m">${fmtDate(s.lastActivity)}</td>
+ ${list.length?list.map(s=>`<tr><td><b>${esc(s.masked)}</b></td><td>${s.registered?'Registered':'<span class="tag off">Incomplete</span>'}</td><td class="hide-m">${fmtDate(s.lastActivity)}</td>
  <td style="text-align:right"><button class="btn danger small" onclick="removeSession('${esc(s.masked)}')">Remove</button></td></tr>`).join(''):'<tr><td colspan="4">No sessions found.</td></tr>'}
  </table></div><div class="msg" id="botsMsg"></div>
- <p class="hint" style="margin-top:12px">Remove asks for the full number first, so a session can never be deleted by one wrong tap.</p></div>`;}
+</div>`;}
 
 function secSettings(){return `
- <div class="panel"><h3>Pair page announcement</h3><p class="hint">Shown as a banner on top of the public pair page. Leave empty to hide it. Example: “Pairing is open — one number, one place only.”</p>
+ <div class="panel"><h3>Pair page announcement</h3><p class="hint">Banner on top of the pair page. Leave empty to hide it.</p>
  <textarea class="field" id="announce" maxlength="300" placeholder="Announcement text (max 300 characters)">${esc(settings.announcement||'')}</textarea>
- <div class="setrow"><div class="grow"><b>Maintenance mode</b><p>Shows a maintenance notice on the pair page instead of your announcement. Pairing itself is not blocked by this switch — it is a public notice.</p></div>
+ <div class="setrow"><div class="grow"><b>Maintenance mode</b><p>Replaces the announcement with a maintenance notice. Pairing itself is not blocked.</p></div>
  <label class="switch"><input type="checkbox" id="maint" ${settings.maintenance?'checked':''}><span class="slider"></span></label></div>
  <div class="row" style="margin-top:16px"><button class="btn" onclick="saveSettings(this)">Save Settings</button></div>
  <div class="msg" id="settingsMsg"></div></div>
- <div class="panel"><h3>Per-number bot settings</h3><p class="hint">These live inside WhatsApp, per paired number, and are not changed from here: <b>.antibug on/off</b> · <b>.anticall on/off</b> · <b>.antilink on/off</b> (per group) · <b>.autofollow on/off</b> · private mode and welcome/goodbye (global). Send the command from the paired number itself.</p></div>`;}
+ <div class="panel"><h3>Per-number bot settings</h3><p class="hint">Send from the paired number itself: <b>.antibug on/off</b>, <b>.anticall on/off</b>, <b>.antilink on/off</b> per group, <b>.autofollow on/off</b>.</p></div>`;}
 
 function secBrain(){return `
- <div class="grid">
-  <div class="card"><div class="label">Command Plugins</div><div class="value">${commands.length||'—'}</div><div class="sub">Files in the commands engine</div></div>
-  <div class="card"><div class="label">AI Commands</div><div class="value" style="font-size:24px;padding-top:8px">.ai · .chatbot</div><div class="sub">Ask AI and auto-reply chatbot</div></div>
-  <div class="card"><div class="label">Menu Commands</div><div class="value" style="font-size:24px;padding-top:8px">.menu · .sigmapro</div><div class="sub">Full command menus in WhatsApp</div></div>
- </div>
- <div class="panel"><h3>Command search</h3><p class="hint">Search every installed command plugin by name.</p>
- <input class="field" id="cmdSearch" placeholder="Type to filter, e.g. anti, dl, ai..." oninput="filterCmds()">
+ <div class="panel"><h3>Commands (${commands.length})</h3>
+ <p class="hint">AI: .ai and .chatbot. Menus: .menu and .sigmapro.</p>
+ <input class="field" id="cmdSearch" placeholder="Search commands, e.g. anti, dl, ai" oninput="filterCmds()">
  <div class="chips" id="cmdChips" style="margin-top:16px">${commands.map(c=>`<span class="chip">.${esc(c)}</span>`).join('')||'Loading…'}</div></div>`;}
 
 function secAutomation(){const rows=[
- ['Anti-Bug Defense','Scans every incoming message before commands run. Deletes bug payloads, blocks the sender, tries group removal, alerts the paired number.','ACTIVE'],
- ['Anti-Call Guard','More than 3 call offers in a minute from one caller = reject + block + alert. Full reject-all with .anticall on.','ACTIVE'],
- ['Welcome / Goodbye','Global group welcome and goodbye messages for every paired number.','ACTIVE'],
+ ['Anti-Bug Defense','Scans every incoming message before commands run. Deletes bug payloads, blocks the sender, tries group removal, alerts the paired number.',''],
+ ['Anti-Call Guard','More than 3 call offers in a minute from one caller = reject + block + alert. Full reject-all with .anticall on.',''],
+ ['Welcome / Goodbye','Global group welcome and goodbye messages for every paired number.',''],
  ['Anti-Link','Per-group link protection, deleted when the bot is group admin. Toggle with .antilink on/off.','PER GROUP'],
- ['Channel Auto-Follow','New pairs auto-follow the official SIGMA channels. Consent notice shown, .autofollow off anytime.','ACTIVE'],
- ['Referral System','Pairing referrals credit the inviter. Rewards are anytime, not time-limited.','ACTIVE'],
- ['Session Watchdog','Reconnect sweeper and credential backup/restore keep paired numbers online after restarts.','ACTIVE'],
- ['Health Monitor','A 2-minute health check watches /health and reports if online drops to zero.','ACTIVE']];
- return `<div class="panel"><h3>Automation running inside SIGMA MD</h3><p class="hint">These systems are part of the bot code. Per-number toggles are sent as WhatsApp commands from the paired number.</p>
- ${rows.map(r=>`<div class="setrow"><div class="grow"><b>${r[0]}</b><p>${r[1]}</p></div><span class="tag on">${r[2]}</span></div>`).join('')}</div>`;}
+ ['Channel Auto-Follow','New pairs auto-follow the official SIGMA channels. Consent notice shown, .autofollow off anytime.',''],
+ ['Referral System','Pairing referrals credit the inviter. Rewards are anytime, not time-limited.',''],
+ ['Session Watchdog','Reconnect sweeper and credential backup/restore keep paired numbers online after restarts.',''],
+ ['Health Monitor','A 2-minute health check watches /health and reports if online drops to zero.','']];
+ return `<div class="panel"><h3>Automation running inside SIGMA MD</h3>
+ ${rows.map(r=>`<div class="setrow"><div class="grow"><b>${r[0]}</b><p>${r[1]}</p></div>${r[2]==='PER GROUP'?'<span style="color:var(--muted);font-size:13px">Per group</span>':''}</div>`).join('')}</div>`;}
 
 function secPlugins(){return `
  <div class="panel"><h3>Installed plugins (${commands.length})</h3>
- <p class="hint">Every file in the bot's commands folder loads as a plugin. New safe commands can be added from WhatsApp with <b>.addcmdsigma</b> (text/media replies, no code). Arbitrary code plugins from chat or URLs are blocked by design — that door is how bots get hijacked.</p>
+ <p class="hint">Add safe text/media commands from WhatsApp with <b>.addcmdsigma</b>. Code plugins from chat or URLs are blocked.</p>
  <input class="field" id="plugSearch" placeholder="Search plugins..." oninput="filterPlugs()">
  <div class="chips" id="plugChips" style="margin-top:16px">${commands.map(c=>`<span class="chip">${esc(c)}.js</span>`).join('')||'Loading…'}</div></div>`;}
 
 function secLab(){return `
- <div class="panel"><h3>Live endpoint tests</h3><p class="hint">Runs real requests against this server from your browser and shows the actual result.</p>
+ <div class="panel"><h3>Live endpoint tests</h3>
  <div class="row"><button class="btn" onclick="runLab(this)">Run Tests</button></div>
  <div id="labOut" style="margin-top:16px"></div></div>
- <div class="panel"><h3>Pairing test</h3><p class="hint">Open the pair page and request a code for a spare number. Pair from one place only — the same number paired in two places will fight and log out.</p>
+ <div class="panel"><h3>Pairing test</h3><p class="hint">Pair from one place only. The same number in two places will fight and log out.</p>
  <a class="btn ghost" href="/pair" target="_blank" rel="noopener">Open Pair Page</a></div>`;}
 
 function secKnowledge(){return `
@@ -323,28 +313,23 @@ function secKnowledge(){return `
  <div class="panel"><h3>Features roadmap</h3><pre class="doc" id="kbRoadmap">Loading…</pre></div>`;}
 
 function secBackup(){return `
- <div class="panel"><h3>Export backup</h3><p class="hint">Downloads panel settings and the list of paired numbers as JSON. Session credentials are never exported — a backup file with credentials would let anyone steal every paired number. After a restore, numbers pair again with fresh codes.</p>
+ <div class="panel"><h3>Export backup</h3><p class="hint">Settings and paired numbers as JSON. Session credentials are never exported.</p>
  <button class="btn" onclick="downloadBackup(this)">Download Backup</button>
  <div class="msg" id="backupMsg"></div></div>
- <div class="panel"><h3>Restore settings</h3><p class="hint">Choose a backup JSON exported from this panel. Only settings (announcement, maintenance) are restored.</p>
+ <div class="panel"><h3>Restore settings</h3><p class="hint">Restores settings only: announcement and maintenance.</p>
  <input class="field" type="file" id="restoreFile" accept=".json,application/json">
  <div class="row" style="margin-top:14px"><button class="btn ghost" onclick="restoreBackup(this)">Restore From File</button></div>
  <div class="msg" id="restoreMsg"></div></div>`;}
 
 function secAnalytics(){const o=overview||{};const max=Math.max(o.totalSessions||0,o.paired||0,o.online||0,1);
  const bar=(label,v)=>`<div class="bar-row"><span>${label}</span><div class="bar"><i style="width:${Math.round((v||0)/max*100)}%"></i></div><b>${v??'—'}</b></div>`;
- return `<div class="panel"><h3>Sessions right now</h3><p class="hint">Live counts from the server, refreshed when you open this page. No invented history — the bot does not store daily analytics yet.</p>
- ${bar('Online',o.online)}${bar('Paired',o.paired)}${bar('Total sessions',o.totalSessions)}</div>
- <div class="grid">
-  <div class="card"><div class="label">Memory</div><div class="value">${o.memoryMB??'—'}<span style="font-size:16px;color:var(--muted)"> MB</span></div><div class="sub">Server process RSS</div></div>
-  <div class="card"><div class="label">Uptime</div><div class="value" style="font-size:28px;padding-top:6px">${o.uptimeSec!=null?fmtUptime(o.uptimeSec):'—'}</div><div class="sub">Since last restart/deploy</div></div>
-  <div class="card"><div class="label">Command Plugins</div><div class="value">${commands.length||'—'}</div><div class="sub">Installed in the engine</div></div>
-  <div class="card"><div class="label">Server Time</div><div class="value" style="font-size:19px;padding-top:12px">${o.serverTime?fmtDate(o.serverTime):'—'}</div><div class="sub">Node ${esc(o.node||'')}</div></div>
- </div>`;}
+ return `<div class="panel"><h3>Sessions now</h3>
+ ${bar('Online',o.online)}${bar('Paired',o.paired)}${bar('Total',o.totalSessions)}
+ <p class="hint" style="margin:14px 0 0">Uptime ${o.uptimeSec!=null?fmtUptime(o.uptimeSec):'—'}, memory ${o.memoryMB??'—'} MB, ${commands.length} command plugins. The bot does not store daily history yet.</p></div>`;}
 
 function secSecurity(){return `
  <div class="panel"><h3>Security status</h3><div id="secStatus"><p class="hint">Loading…</p></div></div>
- <div class="panel"><h3>Change admin password</h3><p class="hint">Changing the password revokes every panel session, including this one — you will login again with the new password.</p>
+ <div class="panel"><h3>Change admin password</h3><p class="hint">Revokes every other panel session.</p>
  <label class="flabel">Current password</label><input class="field" id="curPass" type="password" autocomplete="current-password">
  <label class="flabel">New password</label><input class="field" id="newPass" type="password" placeholder="Minimum 8 characters" autocomplete="new-password">
  <div class="row" style="margin-top:16px"><button class="btn" onclick="changePass(this)">Change Password</button>
@@ -357,7 +342,7 @@ let current='home';
 
 function renderNav(){
   $('#nav').innerHTML=NAV.map(n=>n.head?`<div class="navhead">${n.head}</div>`:
-   `<button class="navitem ${current===n.id?'active':''}" onclick="go('${n.id}')">${icon(n.icon)}<span>${n.label}</span>${n.badge&&n.badge()!==''?`<span class="badge">${n.badge()}</span>`:''}</button>`).join('');
+   `<button class="navitem ${current===n.id?'active':''}" onclick="go('${n.id}')"><span>${n.label}</span>${n.badge&&n.badge()!==''?`<span class="badge">${n.badge()}</span>`:''}</button>`).join('');
 }
 function go(id){
   if(id==='logout'){logout();return;}
@@ -379,7 +364,7 @@ $('#closeDrawer').onclick=closeDrawer;
 async function refreshAll(){
   const [o,c,s]=await Promise.all([api('/api/admin/overview'),api('/api/admin/commands'),api('/api/admin/settings')]);
   overview=o;commands=c.commands||[];settings=s.settings||settings;
-  $('#liveText').textContent='SERVER LIVE · '+overview.online+' ONLINE';
+  $('#liveText').textContent=overview.online+' online';
   go(current);
 }
 
@@ -438,10 +423,10 @@ async function restoreBackup(btn){const f=$('#restoreFile').files[0];
   }catch(e){showMsg('restoreMsg','Restore failed: '+e.message,false);}btn.disabled=false;}
 async function loadSecurity(){try{const r=await api('/api/admin/security');
   $('#secStatus').innerHTML=`
-   <div class="setrow"><div class="grow"><b>Anti-Bug Defense</b><p>${esc(r.antibug)}</p></div><span class="tag on">ACTIVE</span></div>
-   <div class="setrow"><div class="grow"><b>Anti-Call</b><p>${esc(r.anticall)}</p></div><span class="tag on">READY</span></div>
-   <div class="setrow"><div class="grow"><b>Panel login protection</b><p>${esc(r.loginProtection)}</p></div><span class="tag on">ACTIVE</span></div>
-   <div class="setrow"><div class="grow"><b>Active panel sessions</b><p>Browser logins currently holding a valid token.</p></div><span class="tag on">${r.activePanelSessions}</span></div>`;
+   <div class="setrow"><div class="grow"><b>Anti-bug defense</b><p>${esc(r.antibug)}</p></div></div>
+   <div class="setrow"><div class="grow"><b>Anti-call</b><p>${esc(r.anticall)}</p></div></div>
+   <div class="setrow"><div class="grow"><b>Panel login protection</b><p>${esc(r.loginProtection)}</p></div></div>
+   <div class="setrow"><div class="grow"><b>Active panel sessions</b></div><b>${r.activePanelSessions}</b></div>`;
   $('#secLog').innerHTML=r.log&&r.log.length?`<table><tr><th>Time</th><th>Event</th><th class="hide-m">IP</th></tr>${r.log.map(l=>`<tr><td>${fmtDate(l.at)}</td><td>${esc(l.event)}</td><td class="hide-m">${esc(l.ip)}</td></tr>`).join('')}</table>`:'<p class="hint">No security events yet in this server run.</p>';
 }catch(e){$('#secStatus').innerHTML='<p class="hint">'+esc(e.message)+'</p>';}}
 async function changePass(btn){btn.disabled=true;try{
@@ -467,7 +452,7 @@ async function initLogin(){
   $('#loginBtn').textContent=setupNeeded?'Create Admin & Enter':'Enter Panel';
   $('#loginSub').textContent=setupNeeded
     ?'First time setup. Enter the one-time setup code Muse gave you, then create your own admin password. The code stops working after setup.'
-    :'Owner login. Paired sessions, settings, security and bot health — one place.';
+    :'Owner login.';
 }
 $('#loginBtn').onclick=async()=>{
   const btn=$('#loginBtn');btn.disabled=true;
